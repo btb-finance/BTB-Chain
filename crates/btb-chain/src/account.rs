@@ -17,8 +17,14 @@
 //! change the account's slots or manage its name (`names.rs`). The account's nonce, balance and
 //! `caller()` are the account id's, like any address.
 //!
+//! **Schemes.** A slot's key is Ed25519 (scheme 0) or ML-DSA-44 (scheme 1, post-quantum,
+//! `pq.rs`). The commitment includes the scheme byte, and [`AccountAuth::scheme`] says which
+//! one signed (encoded in the high nibble of the slot byte, so scheme 0 is the original
+//! encoding). A post-quantum key cannot sign channel, feed or validator operations: those keys
+//! are Ed25519 by design.
+//!
 //! Not in this phase: several signatures for one transaction (threshold), passkeys (P-256),
-//! recovery and post-quantum schemes. The scheme byte in the commitment leaves room for them.
+//! recovery.
 //!
 //! | tag | key | value |
 //! | --- | --- | --- |
@@ -33,15 +39,21 @@ pub const TAG_ACCOUNT: u8 = 0x73;
 pub const ACCOUNT_GAS: u64 = 10_000;
 /// Key slots one account may have.
 pub const MAX_SLOTS: usize = 8;
-/// The only signature scheme of this phase.
+/// Ed25519 keys.
 pub const SCHEME_ED25519: u8 = 0;
+pub use crate::pq::SCHEME_MLDSA44;
 
 const KEY_DOMAIN: &[u8] = b"btb.key.v1";
 const ACCOUNT_V2_DOMAIN: &[u8] = b"btb.account.v2";
 
 /// The commitment stored for an Ed25519 public key.
 pub fn key_commitment(public_key: &[u8; 32]) -> Hash {
-    crate::sha256(&[KEY_DOMAIN, &[SCHEME_ED25519], public_key])
+    scheme_commitment(SCHEME_ED25519, public_key)
+}
+
+/// The commitment stored for a key of any scheme (an ML-DSA-44 key is its 1312-byte encoding).
+pub fn scheme_commitment(scheme: u8, public_key: &[u8]) -> Hash {
+    crate::sha256(&[KEY_DOMAIN, &[scheme], public_key])
 }
 
 /// The id of the account created by `creator` with its transaction nonce `nonce`.
@@ -108,6 +120,9 @@ impl Decode for AccountRecord {
 pub struct AccountAuth {
     pub account: Address,
     pub slot: u8,
+    /// The signing key's scheme: [`SCHEME_ED25519`] or [`SCHEME_MLDSA44`]. On the wire it is the
+    /// high nibble of the slot byte, so an Ed25519 authorization encodes as it always did.
+    pub scheme: u8,
     /// Required for a rotating slot (the next key's commitment), absent otherwise.
     pub next: Option<Hash>,
 }
@@ -115,16 +130,20 @@ pub struct AccountAuth {
 impl Encode for AccountAuth {
     fn encode_to(&self, out: &mut Vec<u8>) {
         self.account.encode_to(out);
-        self.slot.encode_to(out);
+        (self.slot | (self.scheme << 4)).encode_to(out);
         self.next.encode_to(out);
     }
 }
 
 impl Decode for AccountAuth {
     fn decode_from(r: &mut Reader<'_>) -> Result<Self, DecodeError> {
+        let account = Address::decode_from(r)?;
+        let b = u8::decode_from(r)?;
+        // An unknown scheme decodes here; `Transaction` refuses it (it cannot size the signature).
         Ok(AccountAuth {
-            account: Address::decode_from(r)?,
-            slot: u8::decode_from(r)?,
+            account,
+            slot: b & 0x0F,
+            scheme: b >> 4,
             next: Option::decode_from(r)?,
         })
     }
@@ -305,6 +324,9 @@ pub enum AccountInvalid {
     BadRotation,
     /// Only admin slots may change slots or manage names.
     NotAdmin,
+    /// A post-quantum key signed an operation that needs an Ed25519 key (channel, feed,
+    /// validator registration or stake).
+    SchemeNotAllowed,
 }
 
 /// Stateless part.
@@ -320,6 +342,17 @@ pub fn check_static(tx: &Transaction) -> Result<(), AccountInvalid> {
         TxKind::Dkg(_) | TxKind::Cross(_) | TxKind::SubmitEvidence { .. }
     ) {
         return Err(AccountInvalid::KindNotAllowed);
+    }
+    if tx.body.account.is_some_and(|a| a.scheme != SCHEME_ED25519)
+        && matches!(
+            tx.body.kind,
+            TxKind::Channel(_)
+                | TxKind::Feed(_)
+                | TxKind::RegisterValidator { .. }
+                | TxKind::Stake { .. }
+        )
+    {
+        return Err(AccountInvalid::SchemeNotAllowed);
     }
     Ok(())
 }
@@ -362,7 +395,7 @@ pub fn authorize(kv: &impl KvStore, tx: &Transaction) -> Result<Option<Authorize
         .slots
         .get(usize::from(auth.slot))
         .ok_or(AccountInvalid::NoSuchSlot)?;
-    if key_commitment(&tx.public_key) != slot.commitment {
+    if tx.key_commitment() != slot.commitment {
         return Err(AccountInvalid::WrongKey.into());
     }
     match (slot.rotate, auth.next) {

@@ -46,7 +46,7 @@ The supply is fixed at 1,000,000,000 BTB with no minting. Validators earn only f
 
 ## Accounts and names
 
-Ethereum and Solana tie an account to one key forever: lose the key or the seed phrase and the funds are gone, and once an account has sent a transaction its public key is public, so a future quantum computer could derive the private key and empty it. BTB uses a different model ([proposal 0002](proposals/0002-accounts.md)). **Built on chain:** accounts with hidden, rotating keys and `alice.btb` names, including selling and paying by name (`btb name ...`). **Still planned:** passkeys, recovery, `btb1…` addresses and post-quantum signatures.
+Ethereum and Solana tie an account to one key forever: lose the key or the seed phrase and the funds are gone, and once an account has sent a transaction its public key is public, so a future quantum computer could derive the private key and empty it. BTB uses a different model ([proposal 0002](proposals/0002-accounts.md)). **Built on chain:** accounts with hidden, rotating keys and `alice.btb` names, including selling and paying by name (`btb name ...`), and post-quantum (ML-DSA-44) key slots. **Still planned:** passkeys, recovery and `btb1…` addresses.
 
 | | Ethereum / Solana | BTB |
 | --- | --- | --- |
@@ -54,14 +54,14 @@ Ethereum and Solana tie an account to one key forever: lose the key or the seed 
 | Account and key | The address *is* the key; it can never change | The account is permanent; its keys can be added, replaced or removed |
 | Public keys on chain | Visible after the first transaction, forever | **Never stored**: the chain keeps only a hash of each key |
 | Using a key | Same key every time | **One-time keys**: the transaction that reveals a key also switches the account to a new hidden key, so a revealed key never controls funds again |
-| Quantum computers | Every account that ever sent a transaction is exposed | Hashes cannot be broken by quantum computers; only a ~1 s window while a transaction is pending remains, closed by post-quantum signatures in the last phase |
+| Quantum computers | Every account that ever sent a transaction is exposed | Hashes cannot be broken by quantum computers; only a ~1 s window while a transaction is pending remains, and an account with post-quantum (ML-DSA-44) slots closes it |
 | Logging in | Seed phrase, browser wallet | **Passkeys** (Face ID, fingerprint) for everyday spending with a daily limit; no seed phrase |
 | Losing a device | Funds lost | Other devices keep working; **guardian recovery** with a 48-hour wait the owner can veto |
 | Savings | One key guards everything | A **vault account** behind your name with hidden one-time keys, and an everyday account you top up from it |
 | Names | ENS / SNS: separate contracts and fees | **Built into the chain**; a refundable deposit, nothing minted |
 | Selling a name | Through a marketplace contract | **Native atomic swap**: list a price, the buyer pays and receives the name in one transaction, no middleman |
 
-Build order: hidden rotating keys and names (**done**), then passkeys, then recovery, then post-quantum signatures. Existing accounts keep working and can move to the new model.
+Build order: hidden rotating keys, names and post-quantum slots (**done**), then passkeys, then recovery. Existing accounts keep working and can move to the new model.
 
 ## Speed and capacity
 
@@ -93,7 +93,7 @@ Being honest about this is part of the design:
 - **Small validator set.** Votes are all-to-all, fine for tens of validators, not thousands. Ethereum has far more independent validators.
 - **Fixed validator set and manual peering.** Validators are fixed at genesis, peers' addresses are configured by hand, and there is no snapshot sync for new nodes yet ([NODE.md](NODE.md#limits)).
 - **Speed numbers are local.** Finality and throughput above were measured on one machine; a network across continents will be slower.
-- **Accounts: passkeys, recovery and post-quantum signatures are not built yet,** and no wallet manages rotating keys for users yet (see [Accounts and names](#accounts-and-names)).
+- **Accounts: passkeys and recovery are not built yet, and the post-quantum implementation (RustCrypto `ml-dsa`) has had no audit,** and no wallet manages rotating keys for users yet (see [Accounts and names](#accounts-and-names)).
 - **Transfers are public**, like on Ethereum and Solana; there is no privacy layer.
 - **Raw write speed is below a single server.** Every write must be agreed by validators, so a centralized backend like Convex will always write faster; BTB trades that for no single owner.
 

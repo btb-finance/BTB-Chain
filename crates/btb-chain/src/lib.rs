@@ -21,6 +21,7 @@ pub mod mempool;
 pub mod names;
 pub mod oracle;
 pub(crate) mod parallel;
+pub mod pq;
 pub mod reports;
 pub mod session;
 pub mod site;
@@ -75,6 +76,9 @@ pub const RELAY_SHARE_BPS: u64 = 2_000;
 
 /// Fixed gas charged before the VM runs (all in the same unit as VM gas).
 pub const TRANSFER_GAS: u64 = 2_000;
+/// Added to the intrinsic gas of a transaction signed with a post-quantum key (`pq.rs`): an
+/// ML-DSA-44 key and signature are about 3.7 KB on the wire and slower to verify than Ed25519.
+pub const PQ_SIG_GAS: u64 = 20_000;
 pub const CALL_BASE_GAS: u64 = 2_000;
 pub const CALL_BYTE_GAS: u64 = 2;
 pub const DEPLOY_BASE_GAS: u64 = 50_000;

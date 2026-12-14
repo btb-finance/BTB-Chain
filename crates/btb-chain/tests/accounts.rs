@@ -46,6 +46,7 @@ fn as_account(
             account: Some(AccountAuth {
                 account,
                 slot,
+                scheme: 0,
                 next,
             }),
             kind,
@@ -410,6 +411,7 @@ fn encoding_round_trips() {
             Some(AccountAuth {
                 account: [1; 32],
                 slot: 2,
+                scheme: 0,
                 next: Some([3; 32]),
             }),
         ] {

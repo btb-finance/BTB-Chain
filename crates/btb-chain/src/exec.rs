@@ -655,11 +655,12 @@ impl<S: KvStore> Ctx<'_, S> {
         sender: &Address,
         to: &Address,
         amount: u64,
+        gas: u64,
     ) -> Result<Done, StateError> {
         self.debit(sender, amount)?;
         self.credit(to, amount)?;
         Ok(Done {
-            gas_used: crate::TRANSFER_GAS,
+            gas_used: gas,
             output: Vec::new(),
             result: Ok(()),
         })
@@ -1111,7 +1112,9 @@ impl<S: KvStore> Ctx<'_, S> {
 
         self.via_session = session.is_some();
         let done = match &tx.body.kind {
-            TxKind::Transfer { to, amount } => self.exec_transfer(&sender, to, *amount)?,
+            TxKind::Transfer { to, amount } => {
+                self.exec_transfer(&sender, to, *amount, tx.intrinsic_gas())?
+            }
             TxKind::Deploy { code, manifest } => {
                 self.exec_deploy(&sender, tx.body.nonce, code, manifest, tx.intrinsic_gas())?
             }
@@ -1409,7 +1412,7 @@ impl<S: KvStore> Ctx<'_, S> {
         }
         if let Some(a) = &slot_auth {
             // The revealed key of a rotating slot never signs again, success or revert.
-            let revealed = crate::account::key_commitment(&tx.public_key);
+            let revealed = tx.key_commitment();
             crate::account::rotate(&mut self.overlay, a, &revealed)?;
         }
         Ok(Receipt {

@@ -50,6 +50,10 @@
 //! the error is a clear "kind not allowed", but only mutation is valid in a `Call`: queries never
 //! go through consensus, and an action is requested with `Action` (tag 13), not called.
 //!
+//! **Post-quantum.** When the body acts as an account with an ML-DSA-44 slot (scheme 1 in the
+//! high nibble of the slot byte, `pq.rs`), the transaction is instead
+//! `body || public_key[1312] || signature[2420]`. Every other transaction is unchanged.
+//!
 //! The signature is Ed25519 over `SHA256("btb.tx.sig.v1" || body)`. The body contains the
 //! chain id, so a signature made for one chain is useless on another. The sender is
 //! `SHA256("btb.account.v1" || public_key)`.
@@ -91,6 +95,8 @@ pub enum TxError {
     Decode(DecodeError),
     BadTag(u8),
     BadKind(u8),
+    /// An account authorization names a signature scheme this chain does not know.
+    BadScheme(u8),
 }
 
 impl From<DecodeError> for TxError {
@@ -676,8 +682,21 @@ impl TxBody {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transaction {
     pub body: TxBody,
+    /// The Ed25519 public key that signed; for a post-quantum signer, the 32-byte id of its key
+    /// ([`crate::pq::key_id`]), which is never sent on the wire.
     pub public_key: [u8; 32],
+    /// The Ed25519 signature; all zero (and not sent) for a post-quantum signer.
     pub signature: [u8; 64],
+    /// The post-quantum key and signature, when the body's account authorization names a
+    /// post-quantum scheme.
+    pub pq: Option<Box<PqAuth>>,
+}
+
+/// A post-quantum signer's encoded public key and signature (`pq.rs`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PqAuth {
+    pub public_key: Vec<u8>,
+    pub signature: Vec<u8>,
 }
 
 /// Account address of a public key.
@@ -697,6 +716,44 @@ impl Transaction {
             public_key: key.verifying_key().to_bytes(),
             signature: sig.to_bytes(),
             body,
+            pq: None,
+        }
+    }
+
+    /// Sign with an ML-DSA-44 key. The body must act as an account (`body.account`) with
+    /// `scheme` set to [`crate::pq::SCHEME_MLDSA44`]; the slot must hold this key's commitment.
+    pub fn sign_pq(body: TxBody, key: &crate::pq::PqSigningKey) -> Self {
+        let scheme = body.account.map(|a| a.scheme);
+        assert_eq!(
+            scheme,
+            Some(crate::pq::SCHEME_MLDSA44),
+            "a post-quantum transaction acts as an account with scheme 1"
+        );
+        let public_key = key.public_key();
+        let signature = key.sign(&body.signing_hash());
+        Transaction {
+            public_key: crate::pq::key_id(crate::pq::SCHEME_MLDSA44, &public_key),
+            signature: [0; 64],
+            body,
+            pq: Some(Box::new(PqAuth {
+                public_key,
+                signature,
+            })),
+        }
+    }
+
+    /// The signing key's scheme (0 Ed25519, 1 ML-DSA-44).
+    pub fn scheme(&self) -> u8 {
+        self.body
+            .account
+            .map_or(crate::account::SCHEME_ED25519, |a| a.scheme)
+    }
+
+    /// The commitment of the key that signed, as an account slot stores it.
+    pub fn key_commitment(&self) -> Hash {
+        match &self.pq {
+            Some(p) => crate::account::scheme_commitment(self.scheme(), &p.public_key),
+            None => crate::account::key_commitment(&self.public_key),
         }
     }
 
@@ -716,6 +773,15 @@ impl Transaction {
 
     /// Whether the signature is a valid (strict) Ed25519 signature of the body by `public_key`.
     pub fn verify_signature(&self) -> bool {
+        match (&self.pq, self.scheme()) {
+            (None, crate::account::SCHEME_ED25519) => {}
+            (Some(p), crate::pq::SCHEME_MLDSA44) => {
+                return self.public_key
+                    == crate::pq::key_id(crate::pq::SCHEME_MLDSA44, &p.public_key)
+                    && crate::pq::verify(&p.public_key, &self.body.signing_hash(), &p.signature);
+            }
+            _ => return false,
+        }
         let Ok(vk) = VerifyingKey::from_bytes(&self.public_key) else {
             return false;
         };
@@ -725,8 +791,16 @@ impl Transaction {
 
     pub fn encode(&self) -> Vec<u8> {
         let mut out = self.body.encode();
-        out.extend_from_slice(&self.public_key);
-        out.extend_from_slice(&self.signature);
+        match &self.pq {
+            Some(p) => {
+                out.extend_from_slice(&p.public_key);
+                out.extend_from_slice(&p.signature);
+            }
+            None => {
+                out.extend_from_slice(&self.public_key);
+                out.extend_from_slice(&self.signature);
+            }
+        }
         out
     }
 
@@ -736,10 +810,28 @@ impl Transaction {
 
     pub fn decode_from(r: &mut Reader<'_>) -> Result<Self, TxError> {
         let body = TxBody::decode_body(r)?;
+        let scheme = body
+            .account
+            .map_or(crate::account::SCHEME_ED25519, |a| a.scheme);
+        if scheme == crate::account::SCHEME_ED25519 {
+            return Ok(Transaction {
+                body,
+                public_key: <[u8; 32]>::decode_from(r)?,
+                signature: <[u8; 64]>::decode_from(r)?,
+                pq: None,
+            });
+        }
+        let (pk_len, sig_len) = crate::pq::sizes(scheme).ok_or(TxError::BadScheme(scheme))?;
+        let public_key = r.take(pk_len)?.to_vec();
+        let signature = r.take(sig_len)?.to_vec();
         Ok(Transaction {
             body,
-            public_key: <[u8; 32]>::decode_from(r)?,
-            signature: <[u8; 64]>::decode_from(r)?,
+            public_key: crate::pq::key_id(scheme, &public_key),
+            signature: [0; 64],
+            pq: Some(Box::new(PqAuth {
+                public_key,
+                signature,
+            })),
         })
     }
 
@@ -761,6 +853,15 @@ impl Transaction {
     /// Gas charged before the VM runs. For a deploy or transfer this is the whole gas, and it
     /// is charged in full.
     pub fn intrinsic_gas(&self) -> u64 {
+        let pq = if self.pq.is_some() {
+            crate::PQ_SIG_GAS
+        } else {
+            0
+        };
+        self.kind_gas().saturating_add(pq)
+    }
+
+    fn kind_gas(&self) -> u64 {
         use crate::*;
         match &self.body.kind {
             TxKind::Transfer { .. } => TRANSFER_GAS,

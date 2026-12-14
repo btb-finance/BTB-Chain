@@ -131,7 +131,7 @@ Existing accounts are unchanged: an Ed25519 account is an account whose id is it
 | **B** | Name registry with deposits, selling and giving names (atomic swap), `btb1…` addresses, name resolution in transfers, calls, CLI and `@btb/client` | A |
 | **C** | Passkey slots (P-256 WebAuthn) with daily limits; browser flow in `@btb/client` | A |
 | **D** | Guardian recovery with delay and veto | A |
-| **E** | Post-quantum slots: ML-DSA-44 and SLH-DSA-128s | A; a reviewed, permissively licensed implementation |
+| **E** | Post-quantum slots: ML-DSA-44 (**built**, `pq.rs`, RustCrypto `ml-dsa` 0.1.3, not yet audited) and SLH-DSA-128s (not built) | A; a reviewed, permissively licensed implementation |
 
 ## Safety
 
