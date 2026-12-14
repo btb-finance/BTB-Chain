@@ -3,7 +3,8 @@
 # Nothing here touches the network beyond loopback. Ctrl-C stops everything.
 #
 #   scripts/testnet-local.sh [--dir DIR] [--validators N] [--base-port P] [--rpc-base-port P]
-#                            [--faucet-port P] [--epoch-len N] [--pow-bits N] [--release] [--no-build]
+#                            [--faucet-port P] [--epoch-len N] [--pow-bits N] [--chain-id N]
+#                            [--release] [--no-build]
 #
 # Node i serves its JSON-RPC and the explorer on 127.0.0.1:(rpc-base-port + i).
 # The faucet page is on 127.0.0.1:faucet-port. See docs/TESTNET.md.
@@ -17,6 +18,7 @@ rpc_base_port=8545
 faucet_port=8080
 epoch_len=""
 pow_bits=0
+chain_id=7
 profile=debug
 build=1
 
@@ -29,9 +31,10 @@ while [ $# -gt 0 ]; do
     --faucet-port) faucet_port="$2"; shift 2 ;;
     --epoch-len) epoch_len="$2"; shift 2 ;;
     --pow-bits) pow_bits="$2"; shift 2 ;;
+    --chain-id) chain_id="$2"; shift 2 ;;
     --release) profile=release; shift ;;
     --no-build) build=0; shift ;;
-    -h|--help) sed -n '2,10p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,11p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
@@ -49,7 +52,7 @@ fi
 bin="$root/target/$profile"
 [ -x "$bin/btb-node" ] && [ -x "$bin/btb-faucet" ] || { echo "error: build btb-node and btb-faucet first" >&2; exit 1; }
 
-"$bin/btb-node" init-testnet --validators "$validators" --dir "$dir" \
+"$bin/btb-node" init-testnet --validators "$validators" --dir "$dir" --chain-id "$chain_id" \
   --base-port "$base_port" --rpc-base-port "$rpc_base_port"
 if [ -n "$epoch_len" ]; then
   # The validator set and balances are committed in the genesis hash: edit before the first start.

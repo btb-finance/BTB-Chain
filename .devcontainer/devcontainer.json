@@ -1,0 +1,14 @@
+{
+  "name": "BTB Chain",
+  "image": "mcr.microsoft.com/devcontainers/rust:1-bookworm",
+  "hostRequirements": { "cpus": 4, "memory": "8gb", "storage": "32gb" },
+  "postCreateCommand": "rustup show active-toolchain",
+  "forwardPorts": [8545, 8080],
+  "portsAttributes": {
+    "8545": { "label": "Explorer and RPC (node 0)" },
+    "8080": { "label": "Faucet" }
+  },
+  "customizations": {
+    "vscode": { "extensions": ["rust-lang.rust-analyzer"] }
+  }
+}

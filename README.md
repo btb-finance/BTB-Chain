@@ -11,6 +11,8 @@
 
 > **Run the chain:** start a local 4-validator network, deploy a token and schedule a transfer in a few commands, see [docs/QUICKSTART.md](docs/QUICKSTART.md).
 >
+> **Fork it:** check the chain with one command and run your own with your own chain id, see [docs/FORK.md](docs/FORK.md).
+>
 > **Try it:** the Phase 2 demo (`examples/todo` with a live page) runs on the single-node dev server, see [docs/DEV_SERVER.md](docs/DEV_SERVER.md).
 
 ## Why BTB Chain
