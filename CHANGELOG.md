@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/counter`'s cron is now `#[btb::cron(every = "10 blocks")]`, so it runs on chain
 
 ### Fixed
+- A node catching up no longer counts an honest peer's block sync answer as `rejected` when consensus committed the same blocks first (`btb_status` `sync.overtaken`)
 - Duplicate transaction inclusion after round timeouts in `btb-node`: a transaction already in an uncommitted ancestor of the block being proposed was proposed again once the time-based in-flight hint had expired; both copies committed, the second failed with `BadNonce` and its receipt replaced the real one. Proposers now exclude the transactions of the uncommitted ancestry exactly (`Replica::uncommitted_payloads`), and the block store never lets an `invalid` duplicate receipt replace the receipt of the real execution
 
 ### Added

@@ -136,13 +136,38 @@ pub enum Input {
 struct SyncState {
     /// Which peer to ask next (index into the sorted peer list); moves on after a failure.
     cursor: usize,
-    inflight: Option<(Instant, [u8; 32])>,
+    /// The request waiting for its answer: when, whom, and the first height asked for.
+    inflight: Option<(Instant, [u8; 32], u64)>,
     last_req: Option<Instant>,
     requests: u64,
     blocks: u64,
     served: u64,
     rejected: u64,
     unsolicited: u64,
+    /// Answers that arrived after consensus had already committed the first block they carry.
+    overtaken: u64,
+}
+
+impl SyncState {
+    /// An answer from `from` arrived while the next height to execute is `next`: whether to look
+    /// at it. Only the peer we asked, once. If consensus committed blocks in the meantime, an
+    /// honest answer no longer starts where the chain ends (it may even be of the last epoch):
+    /// that is not the peer's fault, so it is dropped without being counted as rejected.
+    fn take_answer(&mut self, from: [u8; 32], next: u64) -> bool {
+        let asked = match self.inflight {
+            Some((_, peer, asked)) if peer == from => asked,
+            _ => {
+                self.unsolicited += 1;
+                return false;
+            }
+        };
+        self.inflight = None;
+        if asked != next {
+            self.overtaken += 1;
+            return false;
+        }
+        true
+    }
 }
 
 struct PendingEvidence {
@@ -1576,7 +1601,7 @@ impl<S: KvStore + 'static> Driver<S> {
             return;
         }
         let now = Instant::now();
-        if let Some((t, _)) = self.sync.inflight {
+        if let Some((t, _, _)) = self.sync.inflight {
             if now.duration_since(t) < SYNC_TIMEOUT {
                 return;
             }
@@ -1600,20 +1625,18 @@ impl<S: KvStore + 'static> Driver<S> {
         }
         let peer = peers[self.sync.cursor % peers.len()];
         let now = Instant::now();
-        self.sync.inflight = Some((now, peer));
+        let from = self.exec_log.done().height + 1;
+        self.sync.inflight = Some((now, peer, from));
         self.sync.last_req = Some(now);
         self.sync.requests += 1;
-        let from = self.exec_log.done().height + 1;
         self.net.send(peer, sync_request_frame(from));
     }
 
     fn on_sync_response(&mut self, from: [u8; 32], r: SyncResponse) {
-        // Only the peer we asked, once; anything else is ignored without looking at it.
-        if !matches!(self.sync.inflight, Some((_, p)) if p == from) {
-            self.sync.unsolicited += 1;
+        let next = self.exec_log.done().height + 1;
+        if !self.sync.take_answer(from, next) {
             return;
         }
-        self.sync.inflight = None;
         match self.apply_sync(&r) {
             Ok(n) => {
                 self.sync.blocks += n;
@@ -2285,6 +2308,7 @@ impl<S: KvStore + 'static> Driver<S> {
                 "served": self.sync.served,
                 "rejected": self.sync.rejected,
                 "unsolicited": self.sync.unsolicited,
+                "overtaken": self.sync.overtaken,
             },
             "net": {
                 "received": self.net.stats.received.load(std::sync::atomic::Ordering::Relaxed),
@@ -2389,6 +2413,27 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    /// Regression: a node that committed the blocks itself while the answer was on its way called
+    /// an honest peer's answer invalid.
+    #[test]
+    fn an_overtaken_sync_answer_is_dropped_without_blaming_the_peer() {
+        let (peer, other) = ([1; 32], [2; 32]);
+        let ask = |s: &mut SyncState| s.inflight = Some((Instant::now(), peer, 10));
+        let mut s = SyncState::default();
+        ask(&mut s);
+        assert!(!s.take_answer(other, 10), "not the peer we asked");
+        assert!(s.take_answer(peer, 10), "the answer we wait for");
+        assert!(!s.take_answer(peer, 10), "only once");
+        assert_eq!((s.unsolicited, s.overtaken, s.rejected), (2, 0, 0));
+        ask(&mut s);
+        assert!(
+            !s.take_answer(peer, 11),
+            "height 10 was committed meanwhile"
+        );
+        assert!(s.inflight.is_none(), "the node may ask again");
+        assert_eq!((s.unsolicited, s.overtaken, s.rejected), (2, 1, 0));
     }
 
     /// Regression: a transaction in an uncommitted block (for example one that gathered a QC
