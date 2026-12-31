@@ -251,3 +251,21 @@ impl Ledger {
         Ok(delta)
     }
 }
+
+/// Kani proofs (`scripts/kani.sh`, `docs/FORMAL.md`).
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// For all 2^960 possible vouchers: parsing the wire form and writing it are inverse, so a
+    /// voucher has exactly one wire form.
+    #[kani::proof]
+    fn wire_form_is_canonical() {
+        let b: [u8; SignedVoucher::SIZE] = kani::any();
+        let v = SignedVoucher::from_bytes(&b).unwrap();
+        let again = v.to_bytes();
+        let i: usize = kani::any();
+        kani::assume(i < b.len());
+        assert!(again[i] == b[i]);
+    }
+}

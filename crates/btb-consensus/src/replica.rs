@@ -668,10 +668,7 @@ impl Replica {
             changed = true;
         }
         // Lock on the highest QC seen (2-chain rule: the 1-chain head).
-        if qc.round > self.safety.locked_round {
-            self.safety.locked_round = qc.round;
-            changed = true;
-        }
+        changed |= self.safety.lock(qc.round);
         if changed {
             self.persist();
         }
@@ -846,18 +843,11 @@ impl Replica {
     /// The voting rule. See docs/CONSENSUS.md.
     fn try_vote(&mut self, p: &Proposal, id: Hash, out: &mut Vec<Action>) {
         let b = &p.block;
-        if self.ended || b.round != self.round || b.round <= self.safety.last_voted_round {
+        if self.ended || b.round != self.round {
             return;
         }
-        // Lock: never vote for a block that does not extend a QC at least as high as our lock.
-        if b.justify.round < self.safety.locked_round {
-            return;
-        }
-        let sequential = b.justify.round + 1 == b.round
-            || p.tc
-                .as_ref()
-                .is_some_and(|tc| tc.round + 1 == b.round && b.justify.round >= tc.high_qc.round);
-        if !sequential {
+        let tc = p.tc.as_ref().map(|tc| (tc.round, tc.high_qc.round));
+        if !self.safety.may_vote(b.round, b.justify.round, tc) {
             return;
         }
         // Application check on the payload (embedder hook): never vote for what it rejects.
@@ -885,7 +875,7 @@ impl Replica {
             }
         }
         // Write-ahead: persist before the vote can leave this function.
-        self.safety.last_voted_round = b.round;
+        self.safety.close_round(b.round);
         self.persist();
         self.stats.votes_cast += 1;
         let vote = Vote {
@@ -967,8 +957,7 @@ impl Replica {
 
     fn send_timeout(&mut self, r: Round, out: &mut Vec<Action>) {
         // After timing out in a round we never vote in it.
-        if self.safety.last_voted_round < r {
-            self.safety.last_voted_round = r;
+        if self.safety.close_round(r) {
             self.persist();
         }
         let hq = self.safety.high_qc.clone();

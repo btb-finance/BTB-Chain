@@ -1372,7 +1372,7 @@ fn deadline(
             }
             // Missed: slash into the escrow, release the holder, mark for repair.
             let collateral = cfg.deposit_per_kib.saturating_mul(f.piece_len / 1024);
-            let cut = (u128::from(collateral) * u128::from(cfg.slash_bps) / 10_000) as u64;
+            let cut = crate::bps_of(collateral, cfg.slash_bps);
             let dep = deposit_of(kv, &p.node)?;
             let cut = cut.min(dep);
             put_u64(kv, &key1(TAG_NODE_DEPOSIT, &p.node), dep - cut)?;

@@ -2,7 +2,29 @@
 
 The core rules of BTB Chain are modelled in [Lean 4](https://lean-lang.org) and their key properties are proved. A proof covers *every* case (every order book, every message order, every program), where a test covers the cases someone thought of. The Lean kernel checks every step.
 
-**This is not yet a proof of the whole chain.** Read [what is not proved](#what-is-not-proved) before quoting it.
+**This is not yet a proof of the whole chain.** The [coverage map](#coverage-map) shows how far each part is; read [what is not proved](#what-is-not-proved) before quoting anything.
+
+## Coverage map
+
+The goal is a proof for every rule that can lose money, split the chain or crash a validator. Four levels, strongest first:
+
+- **Rust proved**: Kani proved a property of the code that runs, for every input in a stated range.
+- **Model proved, compared**: Lean proved it for every case of a model, and the Rust gives the same answers on random inputs.
+- **Model proved**: Lean proved it for a model that matches the Rust by reading only.
+- **Tested**: no proof.
+
+| Part | Level today |
+| --- | --- |
+| Voting rule, stake thresholds, fixed-size message parts, vouchers | Rust proved |
+| VM decoder, gas, one step; codec; no overflow in 256-bit multiplication | Rust proved (small sizes) and model proved, compared |
+| DEX clearing, index keys, epoch arithmetic, whole consensus messages, payment channels, reward and fee splits, slash and relay cuts | Model proved, compared |
+| No forks, epoch changes, fixed supply, Merkle proofs, staking and slashing flows | Model proved |
+| Transaction decoding, block execution, parallel execution, mempool | Tested |
+| Names, feeds, storage, hosting bonds, vaults, actions, upgrades, user tokens | Tested |
+| Liveness, networking, RPC, hosting, edge, SDKs, CLI, faucet | Tested |
+| Cryptography (`btb-oracle`, `btb-chain::pq`, Ed25519, SHA-256) | Tested, assumed correct in the proofs |
+
+Some things cannot be proved, only assumed: that the cryptography is hard to break, and that the hardware, the operating system and the compiler do what they should. Code that talks to the outside (HTTP servers, the command line) has little to prove beyond not crashing, and stays tested.
 
 ## Check it yourself
 
@@ -11,7 +33,7 @@ scripts/formal.sh
 ```
 
 ```bash
-cargo test -p btb-tests --test formal
+cargo test formal
 ```
 
 ```bash
@@ -63,6 +85,8 @@ This proof found a real bug, now fixed. With a beacon DKG the next set is locked
 | `settle_exact` | A channel pays the claim to the payee and all the rest to the payer, once |
 | `payee_can_claim`, `finalize_waits` | Until the challenge period (600 blocks) ends, the payee can always collect a valid voucher |
 | `payer_can_exit` | After it, the payer can always close |
+| `split_exact` ([`Share.lean`](../formal/BTB/Share.lean)) | Validator rewards and price-feed fees are paid out to the last unit: the shares add up to exactly the pool |
+| `split_fair` | Everybody gets their proportional share, rounded down or one unit more |
 
 ### Native DEX ([`Dex.lean`](../formal/BTB/Dex.lean), [`Wide.lean`](../formal/BTB/Wide.lean))
 
@@ -88,13 +112,14 @@ An executable specification of the decoder, gas costs, arithmetic and `step`.
 | `store_isolated` | A store changes only the bytes it addresses, inside the memory |
 | `mulhu_mul`, `divu_remu`, `div_by_zero`, `div_overflow` | Multiplication and division follow RISC-V, edge cases included |
 
-### Data ([`Merkle.lean`](../formal/BTB/Merkle.lean), [`Codec.lean`](../formal/BTB/Codec.lean), [`Index.lean`](../formal/BTB/Index.lean))
+### Data ([`Merkle.lean`](../formal/BTB/Merkle.lean), [`Codec.lean`](../formal/BTB/Codec.lean), [`Wire.lean`](../formal/BTB/Wire.lean), [`Index.lean`](../formal/BTB/Index.lean))
 
 | Theorem | In words |
 | --- | --- |
 | `no_lies` | An answer accepted by `verify` is the value the state tree holds (or its absence), unless the strings hashed in that very check contain a SHA-256 break |
 | `prove_verifies` | The honest proof is always accepted, for present and absent keys |
 | `decodeAll_enc`, `decodeAll_eq_some` | Decoding inverts encoding, and each value has exactly one valid encoding (no malleability) |
+| `message_not_malleable`, `message_roundtrip` | The same for whole consensus messages with lists of any allowed length: no byte of a valid message can be changed without changing its meaning |
 | `index_entry_order`, `beBytes_lt`, `i64_lt` | Byte order of index keys equals value order, so range queries are right |
 
 ## What is proved about the Rust code itself
@@ -109,7 +134,13 @@ An executable specification of the decoder, gas costs, arithmetic and `step`.
 | `guest_reads_stay_inside` | A contract cannot read outside its memory | Any address and length; 16 bytes of memory |
 | `integers_…`, `addresses_…`, `options_and_bools_…`, `vectors_are_canonical` ([codec](../crates/btb-codec/src/proofs.rs)) | Decoding never panics, and what decodes re-encodes to the same bytes | Every input up to 17, 33, 5 and 7 bytes |
 | `reader_never_reads_past_the_end` | A hostile length prefix cannot cause an out-of-bounds read | Any length; inputs up to 8 bytes |
+| `votes_only_move_forward` ([consensus](../crates/btb-consensus/src/storage.rs)) | The voting rule a validator runs: it votes in strictly growing rounds, so never twice in one, never below its lock, and the lock never falls | Any state, then any 5 votes, timeouts or certificates in any order |
+| `two_quorums_share_an_honest_validator` ([thresholds](../crates/btb-consensus/src/types.rs)) | Any two quorums share more than 1/3 of the stake, and the arithmetic cannot overflow | All stakes |
+| `votes_…`, `evidence_…`, `flags_…`, `reader_…` ([messages](../crates/btb-consensus/src/codec.rs)) | Votes and evidence have one form; reading them, or trusting a hostile length, cannot panic or read past the end | Every input up to their full size (172 and 205 bytes); reader: 8 bytes |
+| `wire_form_is_canonical` ([voucher](../crates/btb-voucher/src/lib.rs)) | A voucher has one wire form | All 120-byte inputs |
 | `mul_wide_never_overflows` ([DEX](../crates/btb-chain/src/dex.rs)) | No step of the 256-bit multiplication overflows | All pairs of `u128` |
+
+`votes_only_move_forward` is about the rule functions (`SafetyState::may_vote`, `close_round`, `lock`). That the replica asks them before every vote and saves the answer first is checked by reading and by the simulator.
 
 Lean and Kani complement each other: Lean covers unbounded sizes and whole protocols but on models, Kani covers the real code but in bounded sizes.
 
@@ -117,8 +148,8 @@ Lean and Kani complement each other: Lean covers unbounded sizes and whole proto
 
 The Lean theorems are about models written by reading the Rust. Lean does not see the Rust. Two things keep them together:
 
-1. **Vectors.** `formal/Vectors.lean` runs the models on 4,200 pseudo-random inputs. `crates/btb-tests/tests/formal.rs` requires the same answers from the real DEX clearing, 256-bit arithmetic, index encoding, codec, VM `step` and epoch arithmetic. This is testing: strong evidence, not proof.
-2. **Review.** The consensus, money and Merkle models have **no** vectors. They match the Rust by reading only; each file says which function each part models.
+1. **Vectors.** `formal/Vectors.lean` runs the models on 5,900 pseudo-random inputs. `crates/btb-tests/tests/formal.rs` requires the same answers from the real DEX clearing, 256-bit arithmetic, index encoding, codec, VM `step`, epoch arithmetic, payouts and percentage cuts. The unit tests called `formal` do the same for 600 random payment-channel histories (`btb-chain`, `channel.rs`) and 600 consensus messages (`btb-consensus`, `codec.rs`). This is testing: strong evidence, not proof.
+2. **Review.** The consensus protocol, Merkle, transfer, staking and slashing models have **no** vectors. They match the Rust by reading only; each file says which function each part models.
 
 `formal/BTB/Audit.lean` fails the build if anything relies on an unfinished proof (`sorry`) or on any axiom beyond Lean's three standard ones.
 
@@ -132,9 +163,9 @@ The Lean theorems are about models written by reading the Rust. Lean does not se
 
 ## What is not proved
 
-- **That the Rust code equals the models** (see above). Kani proves safety properties of parts of the VM, codec and DEX arithmetic, not equality with the models. Transaction decoding, networking, mempool, block execution and the consensus code have no proofs about the Rust itself.
+- **That the Rust code equals the models** (see above). Kani proves properties of parts of the VM, codec, DEX arithmetic and consensus, not equality with the models. Transaction decoding, networking, mempool, block execution and the rest of the consensus code (commit, sync, certificate checks) have no proofs about the Rust itself.
 - **Liveness**: that blocks keep coming once the network is stable. Tested in the simulator only.
-- **How the next validator set is chosen** (`select_set`, rewards). The epoch proofs hold for any deterministic choice.
+- **How the next validator set is chosen** (`select_set`). The epoch proofs hold for any deterministic choice.
 - **Merkle updates**: that `apply` builds the right tree. The proofs cover reading and verifying.
 - **Money in other modules**: storage, hosting bonds, names, feeds, actions, vaults and user tokens. `supply_is_fixed` admits their moves of BTB but assumes that they *are* moves; the supply check in the tests covers that. Moving stored DEX escrows between batches is not modelled either.
 - **Parallel execution** giving the same result as sequential.
@@ -149,4 +180,4 @@ If a change makes `formal.rs` or `scripts/formal.sh` fail, either the change has
 scripts/formal.sh --write
 ```
 
-Good next steps, most valuable first: Kani on transaction and network message decoding, [Verus](https://github.com/verus-lang/verus) on the consensus voting rules in Rust, vectors for channels and Merkle proofs, Merkle `apply`, parallel = sequential execution, liveness.
+Good next steps, most valuable first: parallel = sequential execution, Merkle `apply` and vectors for Merkle proofs, transaction decoding, vectors for staking and slashing, money in the remaining modules, [Verus](https://github.com/verus-lang/verus) on the commit rule in Rust, liveness.

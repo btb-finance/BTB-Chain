@@ -23,12 +23,12 @@ use crate::tx::{
     contract_address, Address, Hash, Transaction, TxKind, MAX_ARG_BYTES, MAX_CODE_BYTES,
     MAX_NAME_BYTES,
 };
-use crate::{sha256, validator_pool, RELAY_SHARE_BPS, TOTAL_SUPPLY};
+use crate::{bps_of, sha256, validator_pool, RELAY_SHARE_BPS, TOTAL_SUPPLY};
 
 /// The relay host's part of `fee` when a registered relayer is paid, else 0.
 pub(crate) fn relay_share(fee: u64, paid: bool) -> u64 {
     if paid {
-        (u128::from(fee) * u128::from(RELAY_SHARE_BPS) / 10_000) as u64
+        bps_of(fee, RELAY_SHARE_BPS)
     } else {
         0
     }

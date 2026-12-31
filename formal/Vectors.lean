@@ -1,7 +1,9 @@
 import BTB.Chain
+import BTB.Share
 import BTB.Dex
 import BTB.Wide
 import BTB.Codec
+import BTB.Wire
 import BTB.Index
 import BTB.Vm
 /-!
@@ -208,9 +210,110 @@ def epochLine : Gen String := do
   return words ("epoch" :: [len, unbonding, height, e, c.epochEnd e, c.evidenceDeadline e,
     c.maturity height false, c.maturity height true].map toString)
 
+/-! ## share: `pool weights shares` -/
+def shareLine : Gen String := do
+  let bits ← match ← below 3 with | 0 => pure 3 | 1 => pure 20 | _ => pure 64
+  let pool ← wide bits
+  let n ← below 9
+  let ws ← (List.range n).mapM fun _ => do if (← below 5) = 0 then return 0 else wide bits
+  let str (l : List Nat) := orNone (",".intercalate (l.map toString))
+  return words ["share", toString pool, str ws, str (Share.split pool ws)]
+
+/-! ## bps: `amount rate cut relay_share` -/
+def bpsLine : Gen String := do
+  let x ← wide 64
+  let r ← below 10001
+  return words ["bps", toString x, toString r, toString (Chain.cut r x), toString (Chain.relayShare x)]
+
+/-! ## channel: a random history of three accounts. Each operation is
+`name:sender:arguments:height` followed by `x` (refused) or the three balances and the deposits
+of all channels opened so far (`-` when closed). The number of an operation is the nonce, and so
+the id, of a channel it opens. -/
+def channelLine : Gen String := do
+  let start ← (List.range 3).mapM fun _ => below 60
+  let m : Ledger.Money Chain.Key := fun
+    | .bal a => start.getD a 0
+    | _ => 0
+  let mut s : Chain.State := { m, ch := fun _ => none }
+  let mut ids : List Nat := []
+  let mut height := 1
+  let mut out : List String := []
+  for i in List.range 14 do
+    height := height + (← (do return [0, 1, 2, 599, 600].getD (← below 5) 0))
+    let who ← below 3
+    -- mostly the first or the last channel, now and then one that does not exist
+    let id := match ← below 8 with
+      | 0 => 99
+      | 1 | 2 => ids.head?.getD 99
+      | _ => ids.getLast?.getD 99
+    let amt ← below 40
+    let pick ← below 12
+    let kind := if ids.isEmpty then 0 else [0, 1, 1, 2, 2, 3, 3, 3, 3, 4, 4, 4].getD pick 0
+    let (name, r) ← match kind with
+      | 0 => do
+        let payee ← below 3
+        let expiry ← below 4
+        pure (s!"open:{who}:{payee}:{amt}:{expiry}", Chain.openCh s i who payee amt expiry height)
+      | 1 => pure (s!"topup:{who}:{id}:{amt}", Chain.topUp s id who amt)
+      | 2 => pure (s!"close:{who}:{id}:{amt}", Chain.close s id who amt height)
+      | 3 => pure (s!"start:{who}:{id}:{amt}", Chain.startClose s id who amt height)
+      | _ => pure (s!"final:{who}:{id}", Chain.finalize s id who height)
+    match r with
+    | none => out := out ++ [s!"{name}:{height}", "x"]
+    | some t =>
+      s := t
+      if kind = 0 then ids := ids ++ [i]
+      let bals := (List.range 3).map fun a => toString (s.m (.bal a))
+      let deps := ids.map fun c => if (s.ch c).isSome then toString (s.m (.chan c)) else "-"
+      out := out ++ [s!"{name}:{height}", ",".intercalate (bals ++ deps)]
+  return words ("channel" :: ",".intercalate (start.map toString) :: out)
+
+/-! ## wire: does the consensus message decode? -/
+/-- `n` equal bytes: ids and signatures need no variety here, and the file stays small. -/
+def same (n : Nat) : Gen (List Nat) := return List.replicate n (← below 256)
+def some' (n : Nat) (g : Gen α) : Gen (List α) := do (List.range (← below n)).mapM fun _ => g
+def maybe (g : Gen α) : Gen (Option α) := do if (← below 2) = 0 then return none else return some (← g)
+
+def qcG : Gen Wire.Qc :=
+  return (← wide 64, ← same 32, ← some' 3 (return (← wide 32, ← same 64)))
+def tcG : Gen Wire.Tc :=
+  return (← wide 64, ← some' 3 (return (← wide 32, ← wide 64, ← same 64)), ← qcG)
+def blockG : Gen Wire.Blk :=
+  return (← wide 64, ← wide 64, ← same 32, ← qcG, ← wide 32, ← same 32, ← some' 6 (below 256),
+    -- now and then an attestation at or above the limit of 128 bytes
+    ← match ← below 6 with
+      | 0 => pure (List.replicate 128 7)
+      | 1 => pure (List.replicate 129 7)
+      | _ => some' 4 (below 256))
+
+def wireLine : Gen String := do
+  let mut flagAt := 0
+  let q ← qcG
+  let kind ← below 8
+  if kind = 3 then flagAt := 1 + (Wire.qc.enc q).length
+  let m : (t : UInt8) × Wire.fields t ← match kind with
+    | 0 => pure ⟨0, (← blockG, ← maybe tcG, ← same 64)⟩
+    | 1 => pure ⟨1, (← wide 64, ← same 32, ← wide 32, ← same 64, ← same 64)⟩
+    | 2 => pure ⟨2, (← wide 64, ← qcG, ← wide 32, ← same 64, ← maybe (return (← same 32, ← same 64)))⟩
+    | 3 => pure ⟨3, (q, ← maybe tcG)⟩
+    | 4 => pure ⟨4, (← wide 32, ← same 32)⟩
+    | 5 => pure ⟨5, ← some' 3 blockG⟩
+    | _ => pure ⟨6, (← below 3, ← wide 32, ← wide 64, (← same 32, ← same 64), (← same 32, ← same 64))⟩
+  let mut bs := Wire.message.enc m
+  -- Half of the inputs are damaged.
+  match ← below 8 with
+  | 0 => bs := bs.set (← below bs.length) (UInt8.ofNat (← below 4))
+  | 1 => bs := bs.take (← below bs.length)
+  | 2 => bs := bs ++ [UInt8.ofNat (← below 256)]
+  | 3 => bs := bs.set 0 (UInt8.ofNat (← below 9))
+  -- the flag before an optional part is neither 0 nor 1, but the part is there
+  | 4 => if flagAt > 0 then bs := bs.set flagAt 2
+  | _ => pure ()
+  return words ["wire", hex bs, if (Wire.message.decodeAll bs).isSome then "ok" else "bad"]
+
 def main : IO Unit := do
   let gens := [(200, mulDivLine), (400, clearLine), (200, indexLine), (200, codecLine), (3000, vmLine),
-    (200, epochLine)]
+    (200, epochLine), (300, shareLine), (200, bpsLine), (600, channelLine), (600, wireLine)]
   let lines := (gens.mapM fun (n, g) => times n g).run' 20090103 |>.flatten
   IO.println "# Generated by formal/Vectors.lean (scripts/formal.sh). Do not edit."
   for l in lines do IO.println l
