@@ -75,7 +75,8 @@ fn epoch_arithmetic() {
         assert_eq!(cfg.epoch_of_block(height), epoch, "{f:?}");
         assert_eq!(cfg.epoch_end(epoch), v[4], "{f:?}");
         assert_eq!(cfg.evidence_deadline(epoch), v[5], "{f:?}");
-        assert_eq!(cfg.maturity(height), v[6], "{f:?}");
+        assert_eq!(cfg.maturity(height, false), v[6], "{f:?}");
+        assert_eq!(cfg.maturity(height, true), v[7], "{f:?}");
     }
 }
 

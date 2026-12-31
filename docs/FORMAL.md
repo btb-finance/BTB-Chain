@@ -46,10 +46,11 @@ Every node moves through epochs at its own pace and takes each validator set fro
 | `one_history`, `one_set_per_epoch` | Nodes go through the same epochs, with the same validator set and the same last block in each |
 | `honest_never_slashable` | An honest validator signs at most one block per epoch and round. No fault bound assumed |
 | `epoch_change_happens` | The model can change its validator set and go on finalizing, so the theorems above are not empty |
-| `fixed_at_end_is_slashable` | A validator set fixed at the end of an epoch stays slashable for all it signs in the next one |
-| `early_fix_gap`, `early_fix_window`, `early_fix_repair` | A set fixed *earlier* does not: see below |
+| `served_epochs_stay_slashable` | Unstaked stake stays locked for as long as evidence is accepted about any epoch its owner served, the next one included if its set was already locked |
+| `fixed_at_end_is_slashable` | The same for a validator set chosen at the very end of an epoch (no DKG) |
+| `ignoring_the_lock_leaves_a_gap` | Without the rule for locked sets, stake would be released one epoch length too early |
 
-**Open problem found by this proof.** On a chain with a beacon DKG, the next validator set is locked `dkg_window` blocks before the epoch ends. A validator that unstakes after the lock still votes in the next epoch, but its stake is released exactly one epoch length before evidence about that epoch expires. In that last stretch evidence is accepted and slashes nothing. This was reproduced with the real executor. Stake is slashable for at least `unbonding_blocks - epoch_len` blocks after an offence, not `unbonding_blocks`: with the defaults (1,209,600 and 600) that is 10 minutes less than 14 days, but with `unbonding_blocks = epoch_len`, which the configuration allows, it can be nothing. `early_fix_repair` proves that holding such stake one epoch longer closes the gap. The chain does **not** do that yet.
+This proof found a real bug, now fixed. With a beacon DKG the next set is locked `dkg_window` blocks before the epoch ends; a validator could unstake after the lock, vote in the next epoch, and get its stake back one epoch before evidence about that epoch expired. `Unstake` now holds the stake of members of the locked set one epoch longer (tests in `crates/btb-chain/tests/dkg.rs`). One corner is left: when *no* operator qualifies for the next set, the chain keeps the old one rather than have none, and stake its members withdrew before that is not held for the extra epoch.
 
 ### Money ([`Ledger.lean`](../formal/BTB/Ledger.lean), [`Chain.lean`](../formal/BTB/Chain.lean))
 

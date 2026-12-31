@@ -194,7 +194,7 @@ def vmLine : Gen String := do
   return words ["vm", toString w, toString a, toString b, toString pc, toString limit, out,
     toString t.pc.toNat, toString t.gasUsed, orNone (",".intercalate rd), orNone (",".intercalate md)]
 
-/-! ## epoch: `len unbonding height | epoch last_block evidence_deadline maturity` -/
+/-! ## epoch: `len unbonding height | epoch last_block evidence_deadline maturity maturity_if_locked` -/
 def epochLine : Gen String := do
   let len := (← wide 20) + 1
   let unbonding := (← wide 30) + len
@@ -206,7 +206,7 @@ def epochLine : Gen String := do
   let c : Chain.StakingConfig := ⟨len, unbonding, 0, 0, by omega, by omega⟩
   let e := c.epochOf height
   return words ("epoch" :: [len, unbonding, height, e, c.epochEnd e, c.evidenceDeadline e,
-    c.maturity height].map toString)
+    c.maturity height false, c.maturity height true].map toString)
 
 def main : IO Unit := do
   let gens := [(200, mulDivLine), (400, clearLine), (200, indexLine), (200, codecLine), (3000, vmLine),

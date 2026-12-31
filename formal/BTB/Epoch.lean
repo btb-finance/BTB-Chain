@@ -361,50 +361,44 @@ theorem honest_never_slashable {s : Net} (hr : Reach P init s) {e i r b b'}
 
 end
 
-/-! ### Stake stays slashable: the set must not be fixed early
+/-! ### Stake stays slashable: whenever the set is fixed
 
-`fixedAt` is the height at which the set of epoch `e + 1` is fixed. Without a beacon DKG it is
-the last block of epoch `e` (`end_block`). With one, `dkg::open_session` fixes it `dkg_window`
-blocks earlier. -/
+Without a beacon DKG the set of epoch `e + 1` is fixed at the last block of epoch `e`
+(`end_block`). With one, `dkg::begin_block` fixes it `dkg_window` blocks earlier, and a validator
+can unstake after that and still vote in `e + 1`. -/
 section Slashing
 open BTB.Chain
 
 variable (c : StakingConfig)
 
-/-- Without a DKG: whoever unstakes after the set is fixed does so in epoch `e + 1` or later,
-so `unstake_cannot_outrun_evidence` covers the whole epoch they serve. -/
-theorem fixed_at_end_is_slashable (hE : 0 < c.epochLen) {e h now : Nat} (hh : c.epochEnd e < h)
-    (hnow : now < c.evidenceDeadline (e + 1)) : now < c.maturity h := by
+/-- What an unstaking validator may still have to answer for: every epoch up to the current one,
+and the next one if it is in the set already fixed for it. -/
+def Serves (h : Nat) (inNext : Bool) (e : Nat) : Prop :=
+  e ≤ c.epochOf h ∨ (inNext = true ∧ e = c.epochOf h + 1)
+
+/-- **No escape from slashing.** Withdrawn stake is still locked at every height at which
+evidence about an epoch its owner served is accepted. -/
+theorem served_epochs_stay_slashable {h e now : Nat} {inNext : Bool} (hs : Serves c h inNext e)
+    (hnow : now < c.evidenceDeadline e) : now < c.maturity h inNext := by
+  rcases hs with hs | ⟨rfl, rfl⟩
+  · exact unstake_cannot_outrun_evidence c hs hnow
+  · exact hnow
+
+/-- Without a lock: whoever unstakes after the end of epoch `e` does so in epoch `e + 1` or
+later, so the epoch they were chosen for is covered. -/
+theorem fixed_at_end_is_slashable (hE : 0 < c.epochLen) {e h now : Nat} {inNext : Bool}
+    (hh : c.epochEnd e < h) (hnow : now < c.evidenceDeadline (e + 1)) :
+    now < c.maturity h inNext := by
   refine unstake_cannot_outrun_evidence c ?_ hnow
   simp only [StakingConfig.epochOf, StakingConfig.epochEnd] at *
   exact (Nat.le_div_iff_mul_le hE).mpr (by omega)
 
-/-- **The gap.** Stake withdrawn in epoch `e` is released exactly one epoch length before
-evidence about epoch `e + 1` stops being accepted. If the set of `e + 1` was already fixed, its
-owner still votes in `e + 1`. -/
-theorem early_fix_gap {e h : Nat} (hh : c.epochOf h = e) :
-    c.maturity h + c.epochLen = c.evidenceDeadline (e + 1) := by
-  simp only [StakingConfig.maturity, StakingConfig.evidenceDeadline, StakingConfig.epochEnd, hh,
-    Nat.add_mul]
-  omega
-
-/-- How bad: stake stays slashable for at least `unbonding - epochLen` blocks after any offence
-in epoch `e + 1`, instead of `unbonding`. -/
-theorem early_fix_window {e h t : Nat} (hh : c.epochOf h = e) (ht : t ≤ c.epochEnd (e + 1)) :
-    t + c.unbonding ≤ c.maturity h + c.epochLen := by
-  rw [early_fix_gap c hh]
-  simp only [StakingConfig.evidenceDeadline]
-  omega
-
-/-- A repair: hold such stake one epoch longer. -/
-theorem early_fix_repair {e h now : Nat} (hh : e ≤ c.epochOf h)
-    (hnow : now < c.evidenceDeadline (e + 1)) : now < c.evidenceDeadline (c.epochOf h + 1) := by
-  have : (e + 2) * c.epochLen ≤ (c.epochOf h + 2) * c.epochLen :=
-    Nat.mul_le_mul_right _ (by omega)
-  simp only [StakingConfig.evidenceDeadline, StakingConfig.epochEnd] at *
-  have e1 : e + 1 + 1 = e + 2 := rfl
-  have e2 : c.epochOf h + 1 + 1 = c.epochOf h + 2 := rfl
-  rw [e1] at hnow; rw [e2]
+/-- Why `inNext` matters: ignoring it releases the stake exactly one epoch length before
+evidence about the next epoch expires. The chain did that once. -/
+theorem ignoring_the_lock_leaves_a_gap (h : Nat) :
+    c.maturity h false + c.epochLen = c.evidenceDeadline (c.epochOf h + 1) := by
+  simp only [StakingConfig.maturity, StakingConfig.evidenceDeadline, StakingConfig.epochEnd,
+    Bool.toNat_false, Nat.add_mul]
   omega
 
 end Slashing

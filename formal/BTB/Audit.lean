@@ -41,7 +41,7 @@ private def headline : List Name := [
   ``BTB.Epoch.one_history, ``BTB.Epoch.one_set_per_epoch,
   ``BTB.Epoch.no_forks_across_epochs, ``BTB.Epoch.no_reorgs_across_epochs,
   ``BTB.Epoch.honest_never_slashable, ``BTB.Epoch.fixed_at_end_is_slashable,
-  ``BTB.Epoch.early_fix_gap, ``BTB.Epoch.early_fix_window, ``BTB.Epoch.early_fix_repair,
+  ``BTB.Epoch.served_epochs_stay_slashable, ``BTB.Epoch.ignoring_the_lock_leaves_a_gap,
   ``BTB.Epoch.epoch_change_happens,
   ``BTB.Ledger.no_overflow, ``BTB.Chain.supply_is_fixed, ``BTB.Chain.balances_fit_u64,
   ``BTB.Chain.fee_split, ``BTB.Chain.unstake_cannot_outrun_evidence,

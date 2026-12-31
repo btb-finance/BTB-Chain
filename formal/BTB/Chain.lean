@@ -81,12 +81,13 @@ variable (c : StakingConfig)
 def epochOf (h : Nat) : Nat := (h - 1) / c.epochLen
 def epochEnd (e : Nat) : Nat := (e + 1) * c.epochLen
 def evidenceDeadline (e : Nat) : Nat := c.epochEnd e + c.unbonding
-def maturity (h : Nat) : Nat := c.evidenceDeadline (c.epochOf h)
+/-- `inNext`: the owner is in the next epoch's set, which a beacon DKG has already locked. -/
+def maturity (h : Nat) (inNext : Bool) : Nat := c.evidenceDeadline (c.epochOf h + inNext.toNat)
 end StakingConfig
 
-def unstake (c : StakingConfig) (s : State) (a amt height : Nat) : Option State :=
+def unstake (c : StakingConfig) (s : State) (a amt height : Nat) (inNext : Bool) : Option State :=
   if amt = 0 then none
-  else (move s.m (.stake a) (.unbond a (c.maturity height)) amt).map fun m => { s with m }
+  else (move s.m (.stake a) (.unbond a (c.maturity height inNext)) amt).map fun m => { s with m }
 
 /-- `begin_block`: matured stake returns to its owner. -/
 def release (s : State) (a mature height : Nat) : Option State :=
@@ -96,9 +97,9 @@ def release (s : State) (a mature height : Nat) : Option State :=
 
 /-- **No escape from slashing.** Stake withdrawn at any height from epoch `e` on is still
 locked at every height at which evidence about epoch `e` is accepted. -/
-theorem unstake_cannot_outrun_evidence (c : StakingConfig) {e h now : Nat}
-    (he : e ≤ c.epochOf h) (hnow : now < c.evidenceDeadline e) : now < c.maturity h := by
-  have : (e + 1) * c.epochLen ≤ (c.epochOf h + 1) * c.epochLen :=
+theorem unstake_cannot_outrun_evidence (c : StakingConfig) {e h now : Nat} {inNext : Bool}
+    (he : e ≤ c.epochOf h) (hnow : now < c.evidenceDeadline e) : now < c.maturity h inNext := by
+  have : (e + 1) * c.epochLen ≤ (c.epochOf h + inNext.toNat + 1) * c.epochLen :=
     Nat.mul_le_mul_right _ (by omega)
   simp only [StakingConfig.maturity, StakingConfig.evidenceDeadline, StakingConfig.epochEnd] at *
   omega
@@ -189,7 +190,7 @@ inductive Step (c : StakingConfig) (pool vault : Nat) : State → State → Prop
   | charge {s t payer fee relayer} : charge pool s payer fee relayer = some t → Step c pool vault s t
   | transfer {s t src dst amt} : transfer s src dst amt = some t → Step c pool vault s t
   | stake {s t a amt} : stake s a amt = some t → Step c pool vault s t
-  | unstake {s t a amt h} : unstake c s a amt h = some t → Step c pool vault s t
+  | unstake {s t a amt h inNext} : unstake c s a amt h inNext = some t → Step c pool vault s t
   | release {s t a mature h} : release s a mature h = some t → Step c pool vault s t
   | slash {s t a reporter ms} : slash c vault s a reporter ms = some t → Step c pool vault s t
   | openCh {s t id p q d e h} : openCh s id p q d e h = some t → Step c pool vault s t

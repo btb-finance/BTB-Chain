@@ -657,6 +657,81 @@ fn resharing_keeps_the_group_key_through_three_epochs_with_a_validator_set_chang
     assert!(last.verify(CHAIN_ID, &k3.group));
 }
 
+/// Unbond everything of validator `v` and return the height at which it is released.
+fn unstake_all(s: &mut Sim, v: usize) -> u64 {
+    churn(s, &[], &[v]);
+    let entries = s.net.state.unbonding_entries(&s.ops[v].addr()).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].1, STAKE);
+    entries[0].0
+}
+
+fn double_vote(s: &Sim, epoch: u64, v: usize) -> TxKind {
+    use ed25519_dalek::Signer;
+    let rec = s.net.state.epoch_record(epoch).unwrap().unwrap();
+    let voter = rec
+        .validators
+        .iter()
+        .position(|x| x.consensus_key == ckey_bytes(v))
+        .expect("in the set") as u32;
+    let ctx = s.net.state.consensus_context(epoch).unwrap().unwrap();
+    let sign = |id: [u8; 32]| {
+        let sig = ckey(v).sign(&ctx.vote_bytes(7, &id));
+        (id, btb_consensus::Sig(sig.to_bytes()))
+    };
+    TxKind::SubmitEvidence {
+        epoch,
+        evidence: btb_consensus::Evidence::DoubleVote {
+            voter,
+            round: 7,
+            a: sign([1; 32]),
+            b: sign([2; 32]),
+        },
+    }
+}
+
+/// The next set is locked at the start of block `E - W + 1`. A validator in it still votes in the
+/// next epoch after unstaking, so its stake stays slashable until evidence about that epoch
+/// expires, up to the last block.
+#[test]
+fn stake_unbonded_after_the_set_is_locked_is_slashable_for_the_next_epoch() {
+    let deadline = 2 * E + E; // evidence about epoch 1: its end plus unbonding_blocks (= E)
+    for evidence in [false, true] {
+        let mut s = Sim::new(5, 5, W);
+        s.run_to(E - W); // the next block locks the set, then runs the unstake
+        assert_eq!(unstake_all(&mut s, 4), deadline);
+        let who = s.ops[4].addr();
+        s.run_to(deadline - 2);
+        assert_eq!(s.net.state.unbonding(&who).unwrap(), STAKE);
+        if evidence {
+            let kind = double_vote(&s, 1, 4);
+            let tx = s.user.sign(kind);
+            ok(&s.block(vec![tx]).pop().unwrap()); // the last block that accepts it
+        }
+        s.run_to(deadline - 1);
+        let left = if evidence { STAKE - STAKE / 5 } else { STAKE };
+        assert_eq!(s.net.state.unbonding(&who).unwrap(), left);
+        s.run_to(deadline);
+        assert_eq!(s.net.state.unbonding(&who).unwrap(), 0);
+    }
+}
+
+/// Everybody else waits no longer than before: validators that leave before the lock, and
+/// operators that are not in the locked set.
+#[test]
+fn only_members_of_the_locked_set_wait_another_epoch() {
+    let mut s = Sim::new(5, 6, W);
+    s.run_to(E - W - 1);
+    assert_eq!(unstake_all(&mut s, 4), E + E); // block E - W, one before the lock
+    churn(&mut s, &[5], &[]); // staked after the lock: not in the set of epoch 1
+    assert_eq!(unstake_all(&mut s, 5), E + E);
+    s.run_to(E);
+    let set = s.net.state.epoch_record(1).unwrap().unwrap().validators;
+    for v in [4, 5] {
+        assert!(set.iter().all(|x| x.consensus_key != ckey_bytes(v)));
+    }
+}
+
 // ------------------------------------------------------------------------------ degraded mode
 
 /// Operators `joiners` register and stake, operators `leavers` unbond everything, in one block.
