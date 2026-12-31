@@ -595,8 +595,7 @@ pub(crate) fn submit_evidence(
         record(kv, &op)?.ok_or_else(|| StateError("slashed validator missing".into()))?;
 
     // Everything below is a write; nothing can fail with a transaction error any more.
-    let bps = u128::from(cfg.slash_bps);
-    let cut = |x: u64| (u128::from(x) * bps / 10_000) as u64;
+    let cut = |x: u64| crate::bps_of(x, cfg.slash_bps);
     let mut total = 0u64;
     let b = bonded(kv, &op)?;
     let s = cut(b);
@@ -610,7 +609,7 @@ pub(crate) fn submit_evidence(
         }
         total += s;
     }
-    let reward = (u128::from(total) * u128::from(cfg.reporter_reward_bps) / 10_000) as u64;
+    let reward = crate::bps_of(total, cfg.reporter_reward_bps);
     // A validator cannot collect the reward for reporting itself.
     let payee = if *reporter == op {
         slash_vault()
@@ -718,19 +717,11 @@ fn pay_rewards(kv: &mut impl KvStore, rec: &EpochRecord) -> Result<(), StateErro
             eligible.push(*v);
         }
     }
-    let total: u128 = eligible.iter().map(|v| u128::from(v.stake)).sum();
-    if total == 0 {
+    let stakes: Vec<u64> = eligible.iter().map(|v| v.stake).collect();
+    if stakes.iter().all(|s| *s == 0) {
         return Ok(()); // everybody was jailed: the pool carries over to the next epoch
     }
-    let mut shares: Vec<u64> = eligible
-        .iter()
-        .map(|v| (u128::from(pool) * u128::from(v.stake) / total) as u64)
-        .collect();
-    let paid: u64 = shares.iter().sum();
-    let rem = (pool - paid) as usize;
-    for s in shares.iter_mut().take(rem) {
-        *s += 1;
-    }
+    let shares = crate::split_pro_rata(pool, &stakes);
     debit(kv, &validator_pool(), pool)?;
     for (v, s) in eligible.iter().zip(shares) {
         credit(kv, &v.operator, s)?;

@@ -485,3 +485,100 @@ impl<S: KvStore> crate::state::ChainState<S> {
         Ok(crate::state::sum_tag(&self.kv, TAG_LOCKED)?)
     }
 }
+
+/// The code above against the proved Lean model (`formal/BTB/Chain.lean`, `docs/FORMAL.md`):
+/// random histories must give the same refusals, balances and deposits.
+#[cfg(test)]
+mod formal {
+    use super::*;
+    use btb_runtime::kv::MemKv;
+    use btb_voucher::Voucher;
+    use ed25519_dalek::SigningKey;
+
+    const CHAIN: u64 = 7;
+
+    #[test]
+    fn channels_match_the_lean_model() {
+        let keys: Vec<SigningKey> = (1..4).map(|i| SigningKey::from_bytes(&[i; 32])).collect();
+        let addr = |i: usize| -> Address { [i as u8 + 1; 32] };
+        let mut accepted = std::collections::BTreeMap::new();
+        let vectors = include_str!("../../../formal/vectors.txt");
+        for line in vectors.lines().filter(|l| l.starts_with("channel ")) {
+            let mut fields = line.split(' ').skip(1);
+            let mut kv = MemKv::new();
+            for (i, b) in fields.next().unwrap().split(',').enumerate() {
+                set_balance(&mut kv, &addr(i), b.parse().unwrap()).unwrap();
+            }
+            // Channel id by the number of the operation that opened it, and who pays into it.
+            let mut open: Vec<(u64, ChannelId, usize)> = Vec::new();
+            let mut nonce = 0;
+            while let Some(call) = fields.next() {
+                let want = fields.next().unwrap();
+                let (name, args) = call.split_once(':').unwrap();
+                let a: Vec<u64> = args.split(':').map(|x| x.parse().unwrap()).collect();
+                let (who, height) = (a[0] as usize, *a.last().unwrap());
+                let (id, payer) = open
+                    .iter()
+                    .find(|o| o.0 == a[1])
+                    .map_or(([99; 32], 0), |o| (o.1, o.2));
+                let voucher = |amount| {
+                    Voucher {
+                        chain_id: CHAIN,
+                        channel_id: id,
+                        amount,
+                        nonce: 1,
+                    }
+                    .sign(&keys[payer])
+                };
+                let op = match name {
+                    "open" => ChannelOp::Open {
+                        payee: addr(a[1] as usize),
+                        deposit: a[2],
+                        expiry_blocks: a[3],
+                    },
+                    "topup" => ChannelOp::TopUp {
+                        channel: id,
+                        amount: a[2],
+                    },
+                    "close" => ChannelOp::Close {
+                        voucher: voucher(a[2]),
+                    },
+                    "start" => ChannelOp::StartClose {
+                        channel: id,
+                        voucher: (a[2] > 0).then(|| voucher(a[2])),
+                    },
+                    "final" => ChannelOp::Finalize { channel: id },
+                    other => panic!("unknown operation {other}"),
+                };
+                let before = kv.clone();
+                let key = keys[who].verifying_key().to_bytes();
+                let got = apply(&mut kv, CHAIN, &addr(who), &key, nonce, height, &op);
+                if want == "x" {
+                    assert!(matches!(got, Err(Fail::Tx(_))), "{call} in {line}");
+                    assert!(
+                        kv == before,
+                        "a refusal changed something: {call} in {line}"
+                    );
+                } else {
+                    assert!(got.is_ok(), "{call} in {line}: {got:?}");
+                    if name == "open" {
+                        open.push((nonce, channel_id(&addr(who), nonce), who));
+                    }
+                    let mut state: Vec<String> = (0..3)
+                        .map(|i| balance(&kv, &addr(i)).unwrap().to_string())
+                        .collect();
+                    state.extend(open.iter().map(|o| {
+                        let c = get(&kv, &o.1).unwrap();
+                        c.map_or("-".into(), |c| c.deposit.to_string())
+                    }));
+                    assert_eq!(state.join(","), want, "{call} in {line}");
+                    *accepted.entry(name).or_insert(0) += 1;
+                }
+                nonce += 1;
+            }
+        }
+        // The histories must really exercise every operation.
+        assert_eq!(accepted.len(), 5);
+        assert!(accepted.values().all(|n| *n >= 50), "{accepted:?}");
+    }
+}

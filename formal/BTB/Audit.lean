@@ -2,9 +2,11 @@ import Lean
 import BTB.Consensus
 import BTB.Epoch
 import BTB.Chain
+import BTB.Share
 import BTB.Wide
 import BTB.Dex
 import BTB.Codec
+import BTB.Wire
 import BTB.Index
 import BTB.Merkle
 import BTB.Vm
@@ -47,12 +49,14 @@ private def headline : List Name := [
   ``BTB.Chain.fee_split, ``BTB.Chain.unstake_cannot_outrun_evidence,
   ``BTB.Chain.reward_le_slashed, ``BTB.Chain.settle_exact, ``BTB.Chain.payee_can_claim,
   ``BTB.Chain.finalize_waits, ``BTB.Chain.payer_can_exit,
+  ``BTB.Share.split_exact, ``BTB.Share.split_fair,
   ``BTB.Wide.mulWide_exact, ``BTB.Wide.mulDiv_exact, ``BTB.Wide.checked_iff,
   ``BTB.Dex.clear_order_independent, ``BTB.Dex.clear_maximizes_volume,
   ``BTB.Dex.clear_respects_limits, ``BTB.Dex.clear_balances, ``BTB.Dex.ration_fair,
   ``BTB.Dex.bid_within_escrow, ``BTB.Dex.quote_conserved, ``BTB.Dex.base_conserved,
   ``BTB.Codec.Codec.decodeAll_enc, ``BTB.Codec.Codec.decodeAll_eq_some,
   ``BTB.Codec.Codec.prefix_free, ``BTB.Codec.channelOp_not_malleable,
+  ``BTB.Wire.message_not_malleable, ``BTB.Wire.message_roundtrip,
   ``BTB.Index.beBytes_lt, ``BTB.Index.i64_lt, ``BTB.Index.index_entry_order,
   ``BTB.Merkle.verify_sound, ``BTB.Merkle.Tree.prove_verifies, ``BTB.Merkle.Tree.no_lies,
   ``BTB.Vm.run_terminates, ``BTB.Vm.run_frame, ``BTB.Vm.step_trap, ``BTB.Vm.store_isolated,

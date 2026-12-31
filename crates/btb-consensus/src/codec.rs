@@ -165,6 +165,22 @@ fn put_opt_tc(w: &mut W, t: &Option<TimeoutCert>) {
 fn get_opt_tc(r: &mut R) -> Option<Option<TimeoutCert>> {
     Some(if r.flag()? { Some(get_tc(r)?) } else { None })
 }
+fn put_vote(w: &mut W, v: &Vote) {
+    w.u64(v.round);
+    w.hash(&v.block_id);
+    w.u32(v.voter);
+    w.sig(&v.sig);
+    w.sig(&v.proposal_sig);
+}
+fn get_vote(r: &mut R) -> Option<Vote> {
+    Some(Vote {
+        round: r.u64()?,
+        block_id: r.hash()?,
+        voter: r.u32()?,
+        sig: r.sig()?,
+        proposal_sig: r.sig()?,
+    })
+}
 fn put_ev(w: &mut W, e: &Evidence) {
     let (kind, who, round, a, b) = match e {
         Evidence::DoubleVote { voter, round, a, b } => (0, voter, round, a, b),
@@ -229,11 +245,7 @@ impl Message {
             }
             Message::Vote(v) => {
                 w.u8(1);
-                w.u64(v.round);
-                w.hash(&v.block_id);
-                w.u32(v.voter);
-                w.sig(&v.sig);
-                w.sig(&v.proposal_sig);
+                put_vote(&mut w, v);
             }
             Message::Timeout(t) => {
                 w.u8(2);
@@ -284,13 +296,7 @@ impl Message {
                 tc: get_opt_tc(&mut r)?,
                 sig: r.sig()?,
             }),
-            1 => Message::Vote(Vote {
-                round: r.u64()?,
-                block_id: r.hash()?,
-                voter: r.u32()?,
-                sig: r.sig()?,
-                proposal_sig: r.sig()?,
-            }),
+            1 => Message::Vote(get_vote(&mut r)?),
             2 => Message::Timeout(Timeout {
                 round: r.u64()?,
                 high_qc: get_qc(&mut r)?,
@@ -325,5 +331,103 @@ impl Message {
             return None;
         }
         Some(m)
+    }
+}
+
+/// The real decoder against the proved Lean model (`formal/BTB/Wire.lean`, `docs/FORMAL.md`).
+#[cfg(test)]
+mod formal {
+    use super::*;
+
+    #[test]
+    fn messages_match_the_lean_model() {
+        let vectors = include_str!("../../../formal/vectors.txt");
+        let mut seen = std::collections::BTreeMap::new();
+        for line in vectors.lines().filter(|l| l.starts_with("wire ")) {
+            let f: Vec<&str> = line.split(' ').collect();
+            let hex = if f[1] == "-" { "" } else { f[1] };
+            let input: Vec<u8> = (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+                .collect();
+            let got = Message::decode(&input);
+            assert_eq!(got.is_some(), f[2] == "ok", "{line}");
+            if let Some(m) = &got {
+                assert!(m.encode() == input, "{line}");
+            }
+            let kind = got.map(|m| std::mem::discriminant(&m));
+            *seen.entry(format!("{kind:?}")).or_insert(0) += 1;
+        }
+        // Every kind of message was accepted, and many inputs were refused.
+        assert_eq!(seen.len(), 8, "{seen:?}");
+        assert!(seen.values().all(|n| *n >= 10), "{seen:?}");
+    }
+}
+
+/// Kani proofs about the decoder every peer can send bytes to (`scripts/kani.sh`,
+/// `docs/FORMAL.md`), for the parts of fixed
+/// size. `formal/BTB/Wire.lean` covers whole messages with lists of any length, on a model.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// For every input of up to `N` bytes: reading a part never panics or runs past the end, and
+    /// what was read is written back as the very same bytes, so no part has two forms.
+    fn canonical<T, const N: usize>(get: fn(&mut R) -> Option<T>, put: fn(&mut W, &T)) {
+        let len: usize = kani::any();
+        kani::assume(len <= N);
+        let input: [u8; N] = kani::any();
+        let mut r = R {
+            buf: &input[..len],
+            pos: 0,
+        };
+        let v = get(&mut r);
+        kani::cover!(v.is_some());
+        assert!(r.pos <= len);
+        if let Some(v) = &v {
+            let mut w = W(Vec::with_capacity(N));
+            put(&mut w, v);
+            assert!(w.0.len() == r.pos);
+            let i: usize = kani::any();
+            kani::assume(i < r.pos);
+            assert!(w.0[i] == input[i]);
+            core::mem::forget(w);
+        }
+        core::mem::forget(v); // freeing it is not what is proved here
+    }
+
+    #[kani::proof]
+    fn votes_are_canonical() {
+        canonical::<_, 172>(get_vote, put_vote);
+    }
+
+    #[kani::proof]
+    fn evidence_is_canonical() {
+        canonical::<_, 205>(get_ev, put_ev);
+    }
+
+    /// The byte that says whether an optional part follows is 0 or 1, nothing else.
+    #[kani::proof]
+    fn flags_are_canonical() {
+        canonical::<_, 1>(|r| r.flag(), |w, f| w.u8(*f as u8));
+    }
+
+    /// A length prefix is never trusted: no request on any input reads past the end or asks for
+    /// more elements than the input could hold.
+    #[kani::proof]
+    fn reader_never_reads_past_the_end() {
+        let input: [u8; 8] = kani::any();
+        let pos: usize = kani::any();
+        kani::assume(pos <= 8);
+        let (n, min): (usize, usize) = (kani::any(), kani::any());
+        let mut r = R { buf: &input, pos };
+        match r.take(n) {
+            Some(b) => assert!(b.len() == n && r.pos == pos + n && r.pos <= 8),
+            None => assert!(n > 8 - pos && r.pos == pos),
+        }
+        let mut r = R { buf: &input, pos };
+        if let Some(n) = r.count(min) {
+            assert!(n <= MAX_VALIDATORS * 4 && n * min <= r.left());
+        }
     }
 }

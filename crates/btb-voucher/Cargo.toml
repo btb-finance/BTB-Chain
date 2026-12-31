@@ -9,3 +9,6 @@ license.workspace = true
 # BSD-3-Clause. No std, no allocation: usable from wallets, hosts and the chain itself.
 ed25519-dalek = { version = "2", default-features = false, features = ["fast"] }
 sha2 = { version = "0.11.1", default-features = false }
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

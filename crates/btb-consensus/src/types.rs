@@ -479,3 +479,39 @@ pub enum Action {
     /// Newly observed (and verified) misbehaviour. Also broadcast to peers when first found.
     Evidence(Evidence),
 }
+
+/// Kani proofs about the stake thresholds (`scripts/kani.sh`, `docs/FORMAL.md`).
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    fn any_set() -> ValidatorSet {
+        // At most MAX_VALIDATORS stakes of 64 bits each: what `ValidatorSet::new` accepts.
+        let total: u128 = kani::any();
+        kani::assume(total <= MAX_VALIDATORS as u128 * u64::MAX as u128);
+        ValidatorSet {
+            validators: Vec::new(),
+            keys: Vec::new(),
+            total,
+            digest: [0; 32],
+        }
+    }
+
+    /// For every stake up to the total: no overflow, and any two quorums share more than a
+    /// third of the stake (`Quorum.overlap` in Lean), so at least one honest validator.
+    #[kani::proof]
+    fn two_quorums_share_an_honest_validator() {
+        let set = any_set();
+        let (a, b, both): (u128, u128, u128) = (kani::any(), kani::any(), kani::any());
+        kani::assume(a <= set.total && b <= set.total && both <= a && both <= b);
+        // Stake in both quorums is at least what does not fit side by side.
+        kani::assume(a + b - both <= set.total);
+        if set.is_quorum(a) && set.is_quorum(b) {
+            assert!(set.is_blocking(both));
+        }
+        kani::cover!(set.is_quorum(a) && set.is_quorum(b));
+        if set.is_quorum(a) {
+            assert!(set.is_blocking(a));
+        }
+    }
+}

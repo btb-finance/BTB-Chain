@@ -13,7 +13,7 @@ cargo kani --version >/dev/null 2>&1 || {
   exit 2
 }
 
-if [ $# -eq 0 ]; then set -- btb-codec btb-vm btb-chain; fi
+if [ $# -eq 0 ]; then set -- btb-codec btb-vm btb-chain btb-consensus btb-voucher; fi
 out="$(mktemp)"
 trap 'rm -f "$out"' EXIT
 if ! cargo kani "${@/#/-p}" -j --output-format terse >"$out" 2>&1; then

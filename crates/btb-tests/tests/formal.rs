@@ -6,7 +6,7 @@
 //! (`scripts/formal.sh`).
 
 use btb_chain::dex::{clear, mul_div, mul_div_checked, Lim};
-use btb_chain::StakingConfig;
+use btb_chain::{bps_of, split_pro_rata, StakingConfig, RELAY_SHARE_BPS};
 use btb_codec::{Decode, Encode};
 use btb_runtime::layout::IndexValue;
 use btb_vm::decode::Trap;
@@ -77,6 +77,27 @@ fn epoch_arithmetic() {
         assert_eq!(cfg.evidence_deadline(epoch), v[5], "{f:?}");
         assert_eq!(cfg.maturity(height, false), v[6], "{f:?}");
         assert_eq!(cfg.maturity(height, true), v[7], "{f:?}");
+    }
+}
+
+#[test]
+fn pro_rata_payouts() {
+    let list = |s| -> Vec<u64> { items(s).iter().map(|x| x.parse().unwrap()).collect() };
+    for f in lines("share", 300) {
+        assert_eq!(
+            split_pro_rata(f[0].parse().unwrap(), &list(f[1])),
+            list(f[2]),
+            "{f:?}"
+        );
+    }
+}
+
+#[test]
+fn fee_and_slash_cuts() {
+    for f in lines("bps", 200) {
+        let v: Vec<u64> = f.iter().map(|s| s.parse().unwrap()).collect();
+        assert_eq!(bps_of(v[0], v[1]), v[2], "{f:?}");
+        assert_eq!(bps_of(v[0], RELAY_SHARE_BPS), v[3], "{f:?}");
     }
 }
 

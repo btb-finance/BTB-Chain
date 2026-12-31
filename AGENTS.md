@@ -79,6 +79,6 @@ crates/
 - Design changes go through a Design Proposal issue before code.
 - Rust code: `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass.
 - Security-sensitive areas (VM, consensus, cryptography, tokenomics, cross-chain) need tests for failure cases and an explicit note on security impact in the PR.
-- Changing code that has a Lean model (DEX clearing, VM, codec, index keys, consensus voting, channels, staking, Merkle proofs): run `scripts/formal.sh` and update the model and proofs in the same PR. Changing `btb-vm`, `btb-codec` or the DEX arithmetic: also run `scripts/kani.sh`. Never claim more is proved than `docs/FORMAL.md` lists.
+- Changing code that has a Lean model (DEX clearing, VM, codec, index keys, consensus voting and messages, channels, staking, payouts, Merkle proofs): run `scripts/formal.sh` and update the model and proofs in the same PR. Changing `btb-vm`, `btb-codec`, `btb-consensus`, `btb-voucher` or the DEX arithmetic: also run `scripts/kani.sh`. Never claim more is proved than `docs/FORMAL.md` lists.
 - Do not add dependencies with non-permissive licenses. Do not copy Convex backend code unless it has converted to Apache 2.0 (see `docs/PRIOR_ART.md`).
 - Commit and PR messages should be clear and in English; disclose AI assistance in the PR template.

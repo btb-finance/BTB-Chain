@@ -552,19 +552,12 @@ pub(crate) fn pay_reporters(
     let pool = crate::validator_pool();
     for (id, amount) in fees {
         let who = contributors(&*kv, *id)?;
-        let total: u128 = who.iter().map(|(_, s)| u128::from(*s)).sum();
-        if *amount == 0 || who.is_empty() || total == 0 {
+        let stakes: Vec<u64> = who.iter().map(|(_, s)| *s).collect();
+        if *amount == 0 || stakes.iter().all(|s| *s == 0) {
             continue;
         }
         let amount = (*amount).min(balance(&*kv, &pool)?);
-        let mut shares: Vec<u64> = who
-            .iter()
-            .map(|(_, s)| (u128::from(amount) * u128::from(*s) / total) as u64)
-            .collect();
-        let rem = (amount - shares.iter().sum::<u64>()) as usize;
-        for s in shares.iter_mut().take(rem) {
-            *s += 1;
-        }
+        let shares = crate::split_pro_rata(amount, &stakes);
         let b = balance(&*kv, &pool)?;
         set_balance(kv, &pool, b - amount)?;
         for ((op, _), s) in who.iter().zip(shares) {

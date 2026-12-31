@@ -106,6 +106,30 @@ pub(crate) fn sha256(parts: &[&[u8]]) -> Hash {
     h.finalize().into()
 }
 
+/// `rate_bps / 10000` of `x`, rounded down. Rates are at most 10,000 (Lean: `Chain.cut`).
+pub fn bps_of(x: u64, rate_bps: u64) -> u64 {
+    (u128::from(x) * u128::from(rate_bps) / 10_000) as u64
+}
+
+/// Split `pool` in proportion to `weights`: shares rounded down, the units lost to rounding one
+/// each to the first entries, so the shares add up to exactly `pool`. All zero when the weights
+/// are. Proved exact and fair in `formal/BTB/Share.lean`.
+pub fn split_pro_rata(pool: u64, weights: &[u64]) -> Vec<u64> {
+    let total: u128 = weights.iter().map(|w| u128::from(*w)).sum();
+    if total == 0 {
+        return vec![0; weights.len()];
+    }
+    let mut shares: Vec<u64> = weights
+        .iter()
+        .map(|w| (u128::from(pool) * u128::from(*w) / total) as u64)
+        .collect();
+    let rem = (pool - shares.iter().sum::<u64>()) as usize;
+    for s in shares.iter_mut().take(rem) {
+        *s += 1;
+    }
+    shares
+}
+
 /// Reserved address that accumulates the executor (validator) share of fees.
 pub fn validator_pool() -> Address {
     sha256(&[b"btb.pool.v1", b"validator"])

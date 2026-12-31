@@ -10,3 +10,6 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std", "f
 sha2 = "0.10"
 
 [dev-dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
