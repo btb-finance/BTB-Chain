@@ -48,7 +48,8 @@ pub struct StakingConfig {
     pub max_validators: u32,
     /// Bonded stake needed to be selected, base units.
     pub min_stake: u64,
-    /// Blocks between the end of the epoch in which `Unstake` ran and the release of the funds.
+    /// Blocks between the end of the epoch in which `Unstake` ran (the next epoch, if the owner
+    /// is already in its locked set) and the release of the funds.
     /// Also the evidence window: evidence about epoch `e` is accepted while the height is
     /// below `(e + 1) * epoch_len + unbonding_blocks`.
     pub unbonding_blocks: u64,
@@ -131,9 +132,12 @@ impl StakingConfig {
         self.epoch_end(epoch).saturating_add(self.unbonding_blocks)
     }
 
-    /// Height at which stake unbonded by a transaction in block `height` is released.
-    pub fn maturity(&self, height: u64) -> u64 {
-        self.evidence_deadline(self.epoch_of_block(height))
+    /// Height at which stake unbonded by a transaction in block `height` is released: when
+    /// evidence about the last epoch its owner is bound to serve expires. That is the epoch of
+    /// `height`, or the next one if the owner is already in its locked set (`in_next_set`).
+    pub fn maturity(&self, height: u64, in_next_set: bool) -> u64 {
+        let epoch = self.epoch_of_block(height);
+        self.evidence_deadline(epoch.saturating_add(u64::from(in_next_set)))
     }
 }
 
@@ -529,7 +533,12 @@ pub(crate) fn unstake(
     if amount > have {
         return Err(StakeError::InsufficientStake.into());
     }
-    let mature = cfg.maturity(height);
+    // A beacon DKG locks the next set before the epoch ends. Whoever is in it votes in the next
+    // epoch even after unstaking, so that stake must outlive the next epoch's evidence too.
+    let next = cfg.epoch_of_block(height).saturating_add(1);
+    let in_next_set = crate::dkg::locked_set(kv, next)?
+        .is_some_and(|set| set.iter().any(|v| v.operator == *sender));
+    let mature = cfg.maturity(height, in_next_set);
     let key = unbond_key(sender, mature);
     let pending = read_u64(kv, &key)?
         .checked_add(amount)

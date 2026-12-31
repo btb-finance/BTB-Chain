@@ -23,3 +23,5 @@ default = []
 # Also run the RocksDB determinism test (needs clang/libclang).
 rocksdb = ["btb-runtime/rocksdb"]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

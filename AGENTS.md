@@ -36,6 +36,7 @@ The project is in its **design phase**, heading into **Phase 1 (VM + Rust SDK)**
 | `docs/STORAGE.md` | Storage nodes: erasure-coded pieces, assignment, challenges, slashing, repair, `btb store` / `btb fetch` |
 | `docs/NODE.md` | The validator node: run a local 4-validator testnet, RPC API, crash safety |
 | `docs/TESTNET.md` | Faucet and explorer, `scripts/testnet-local.sh`, and the plan for a public testnet (built, not deployed) |
+| `docs/FORMAL.md` | Lean 4 proofs (`formal/`): what is proved, assumed and not proved, and how vectors tie the models to the Rust code |
 | `docs/GLOSSARY.md` | Alphabetical definitions of key terms used across the docs |
 | `docs/PRIOR_ART.md` | What BTB takes from Convex, ICP, NEAR, Sui/Aptos, CKB/PolkaVM, THORChain, Chainlink |
 | `docs/VM_DECISION.md` | Build on PolkaVM / CKB-VM or keep our own `btb-vm`: comparison and recommendation |
@@ -78,5 +79,6 @@ crates/
 - Design changes go through a Design Proposal issue before code.
 - Rust code: `cargo fmt`, `cargo clippy -- -D warnings` and `cargo test` must pass.
 - Security-sensitive areas (VM, consensus, cryptography, tokenomics, cross-chain) need tests for failure cases and an explicit note on security impact in the PR.
+- Changing code that has a Lean model (DEX clearing, VM, codec, index keys, consensus voting, channels, staking, Merkle proofs): run `scripts/formal.sh` and update the model and proofs in the same PR. Changing `btb-vm`, `btb-codec` or the DEX arithmetic: also run `scripts/kani.sh`. Never claim more is proved than `docs/FORMAL.md` lists.
 - Do not add dependencies with non-permissive licenses. Do not copy Convex backend code unless it has converted to Apache 2.0 (see `docs/PRIOR_ART.md`).
 - Commit and PR messages should be clear and in English; disclose AI assistance in the PR template.

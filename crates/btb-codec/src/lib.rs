@@ -7,6 +7,8 @@
 extern crate alloc;
 
 pub mod http;
+#[cfg(kani)]
+mod proofs;
 
 use alloc::string::String;
 use alloc::vec::Vec;

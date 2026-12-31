@@ -63,6 +63,36 @@ jobs:
             fi
           done
 
+  # The Lean proofs (docs/FORMAL.md). The `ci` job's `cargo test` runs the Rust code against
+  # formal/vectors.txt; this job checks the proofs and that the file is what the models produce.
+  formal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install elan
+        run: |
+          curl -sSfL https://elan.lean-lang.org/elan-init.sh -o /tmp/elan-init.sh
+          sh /tmp/elan-init.sh -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Proofs and vectors
+        run: scripts/formal.sh
+
+  # Kani proves properties of the real Rust code (docs/FORMAL.md).
+  kani:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+
+      - name: Proofs about the Rust code
+        run: scripts/kani.sh
+
   rocksdb:
     runs-on: ubuntu-latest
     steps:
