@@ -91,7 +91,7 @@ PolkaVM and CKB-VM remain valuable as references: CKB-VM for its cycle-cost cali
 
 ## Sources
 
-- PolkaVM design goals and discussion: https://github.com/koute/polkavm, https://forum.polkadot.network/t/announcing-polkavm-a-new-risc-v-based-vm-for-smart-contracts-and-possibly-more/3811/33, https://jam-docs.onrender.com/basics/pvm
+- PolkaVM design goals and discussion: https://github.com/koute/polkavm, https://forum.polkadot.network/t/announcing-polkavm-a-new-risc-v-based-vm-for-smart-contracts-and-possibly-more/3811/33
 - CKB-VM: https://docs.nervos.org/docs/script/vm-version, https://docs.nervos.org/docs/script/vm-cycle-limits, https://docs.rs/crate/ckb-vm/latest, https://github.com/nervosnetwork/rfcs/blob/master/rfcs/0003-ckb-vm/0003-ckb-vm.md
 
 Search coverage was limited; claims marked "verify" or "unconfirmed" were not checked against the upstream repositories.
