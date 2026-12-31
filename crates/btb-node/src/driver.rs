@@ -1010,7 +1010,7 @@ impl<S: KvStore + 'static> Driver<S> {
             consensus: block,
         };
         self.store.put(&stored)?;
-        self.exec_log.finish()?;
+        self.exec_log.finish();
         if let Some(b) = &beacon {
             self.store.put_beacon(h, &b.encode())?;
         }

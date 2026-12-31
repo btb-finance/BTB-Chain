@@ -125,6 +125,8 @@ pub struct Replica {
     me: ValidatorIndex,
     cfg: Config,
     storage: Option<Box<dyn SafetyStorage>>,
+    /// The safety state changed since it was last saved (see `finish`).
+    unsaved: bool,
     now: Tick,
 
     round: Round,
@@ -289,6 +291,7 @@ impl Replica {
             deferred: None,
             cfg: config,
             storage,
+            unsaved: false,
             now: 0,
         };
         r.round_deadline = r.cfg.base_timeout;
@@ -400,8 +403,7 @@ impl Replica {
             self.try_vote(&p, id, &mut out);
         }
         self.pump(&mut out);
-        out.append(&mut self.outbox);
-        out
+        self.finish(out)
     }
 
     /// When set, a leader with no queued payload does not propose by itself; the embedder
@@ -421,8 +423,7 @@ impl Replica {
             return out;
         }
         self.pump(&mut out);
-        out.append(&mut self.outbox);
-        out
+        self.finish(out)
     }
 
     /// Queue a payload for a future proposal; if this replica is the current leader and has
@@ -438,8 +439,7 @@ impl Replica {
             self.payloads.push_back(payload);
         }
         self.pump(&mut out);
-        out.append(&mut self.outbox);
-        out
+        self.finish(out)
     }
 
     /// Advance logical time to `now` and fire the pacemaker if the round timer expired.
@@ -459,8 +459,7 @@ impl Replica {
         }
         self.retry_requests(&mut out);
         self.pump(&mut out);
-        out.append(&mut self.outbox);
-        out
+        self.finish(out)
     }
 
     /// Process one message from the network. Never panics; invalid input is dropped.
@@ -494,8 +493,7 @@ impl Replica {
             }
         }
         self.pump(&mut out);
-        out.append(&mut self.outbox);
-        out
+        self.finish(out)
     }
 
     // ---------------------------------------------------------------- epoch end
@@ -545,10 +543,23 @@ impl Replica {
             .saturating_mul(1u64 << self.failures.min(self.cfg.max_backoff_shift).min(40))
     }
 
+    /// The safety state changed: `finish` saves it before the current input returns.
     fn persist(&mut self) {
-        if let Some(s) = self.storage.as_mut() {
-            s.save(&self.safety);
+        self.unsaved = true;
+    }
+
+    /// The only way out of an input: save the safety state if it changed, then hand out the
+    /// actions. Nothing leaves the replica before this returns, so one save covers every vote,
+    /// proposal, timeout and commit the input produced. A save waits for the disk, and one per
+    /// change (up to four per input) made a slow disk several times slower.
+    fn finish(&mut self, mut out: Vec<Action>) -> Vec<Action> {
+        out.append(&mut self.outbox);
+        if std::mem::take(&mut self.unsaved) {
+            if let Some(s) = self.storage.as_mut() {
+                s.save(&self.safety);
+            }
         }
+        out
     }
 
     fn sign(&self, msg: &[u8]) -> Sig {

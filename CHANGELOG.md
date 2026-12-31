@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `btb-node operator-key`, `assemble-genesis`, `node-config` for networks of independent operators
 
 ### Changed
+- **Faster finality on slow disks.** A validator waits for less than half as many disk syncs per block: the consensus safety state is saved once per input instead of once per change, still before anything is sent, and the end of an execution is no longer written. A node now reports writes that take 100 ms or more ([NODE.md](docs/NODE.md#crash-safety))
 - RocksDB storage is zstd-compressed (tables, write-ahead log; 32 KiB blocks; stronger bottom level with a trained dictionary): about 2.8x less disk per transfer in a 10,000-transfer test (657 → 238 bytes), no consensus change ([proposal 0003](docs/proposals/0003-storage-growth.md))
 - Block payload limit 256 KiB → 25 MiB (frame, sync, rate-limit and timeout limits adjusted)
 - Transaction kind tags must stay below `0x20` (bit `0x20` now flags key-slot accounts)

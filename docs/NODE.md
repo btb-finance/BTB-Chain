@@ -106,7 +106,9 @@ A node whose key is not in the validator set ("observing only") follows the chai
 Two files per node in `data_dir`, each replaced atomically (temp file, fsync, rename):
 
 - `safety-<epoch>.bin`: the consensus `SafetyState`. A failed save aborts the node; a corrupt file refuses to start instead of resetting (a reset could double vote).
-- `exec.bin`: last executed consensus block, with a write-ahead entry around each execution.
+- `exec.bin`: last executed consensus block, with a write-ahead entry before each execution (its end is not written: the chain height tells a restarted node whether the block ran).
+
+Consensus waits for these writes, so **the disk's sync time is part of finality**. Each input saves the safety state at most once, before anything it produced is sent. If one write takes 100 ms or more the node prints `slow disk: saving ... took N ms`. A disk so slow that a block's writes add up to more than the round timeout stops the chain from finalizing until it recovers; nothing is lost and no fork is possible.
 
 The replica persists "block h committed" before it emits the `Commit`, so a crash in between would lose h. The safety file therefore records the commit point of what was *executed*, never ahead of the chain; after a restart the replica re-commits (re-fetching blocks by sync) whatever the chain still lacks, and the node skips heights already executed. An interrupted execution is settled from the chain head height.
 

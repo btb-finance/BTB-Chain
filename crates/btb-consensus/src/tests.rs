@@ -702,6 +702,96 @@ fn restart_from_storage_never_double_votes() {
     assert!(votes(&r2.on_message(Message::Propose(p2))).is_empty());
 }
 
+/// Counts saves and keeps the last one.
+#[derive(Clone, Default)]
+struct CountingStorage(std::sync::Arc<std::sync::Mutex<(u64, Option<SafetyState>)>>);
+
+impl SafetyStorage for CountingStorage {
+    fn load(&self) -> Option<SafetyState> {
+        self.0.lock().unwrap().1.clone()
+    }
+    fn save(&mut self, state: &SafetyState) {
+        let mut g = self.0.lock().unwrap();
+        *g = (g.0 + 1, Some(state.clone()));
+    }
+}
+
+/// Every save waits for the disk, and votes wait for it. So an input may save at most once, and
+/// whatever it sends must already be covered by what is stored.
+#[test]
+fn each_input_saves_at_most_once_and_before_anything_is_sent() {
+    let n = 4;
+    let f = Fixture::new(n);
+    let stores: Vec<CountingStorage> = (0..n).map(|_| CountingStorage::default()).collect();
+    let mut reps: Vec<Replica> = (0..n)
+        .map(|i| {
+            Replica::new(
+                Config::default(),
+                f.ctx.set.clone(),
+                f.keys[i].clone(),
+                Some(Box::new(stores[i].clone())),
+            )
+            .unwrap()
+        })
+        .collect();
+    let mut queue = std::collections::VecDeque::new();
+    let mut commits = 0;
+    let mut timeouts = 0;
+    let mut check = |i: usize, before: u64, rep: &Replica, acts: Vec<Action>| {
+        let (saves, stored) = stores[i].0.lock().unwrap().clone();
+        assert!(
+            saves <= before + 1,
+            "{} saves for one input",
+            saves - before
+        );
+        if let Some(st) = &stored {
+            assert_eq!(st, rep.safety_state(), "sent something not yet stored");
+        }
+        let mut out = Vec::new();
+        for a in acts {
+            match a {
+                Action::Broadcast(m) => {
+                    let st = stored.as_ref();
+                    match &m {
+                        Message::Vote(v) => assert!(st.unwrap().last_voted_round >= v.round),
+                        Message::Propose(p) => {
+                            assert!(st.unwrap().last_proposed_round >= p.block.round)
+                        }
+                        Message::Timeout(t) => {
+                            timeouts += 1;
+                            assert!(st.unwrap().last_voted_round >= t.round)
+                        }
+                        _ => {}
+                    }
+                    out.extend((0..n).filter(|j| *j != i).map(|j| (j, m.clone())));
+                }
+                Action::Send { to, msg } => out.push((to as usize, msg)),
+                Action::Commit(_) => commits += 1,
+                Action::Evidence(e) => panic!("evidence among honest validators: {e:?}"),
+            }
+        }
+        out
+    };
+    let saves = |i: usize| stores[i].0.lock().unwrap().0;
+    // Everyone times out in round 1 first, so timeouts are covered too.
+    let deadline = Config::default().base_timeout;
+    for (i, r) in reps.iter_mut().enumerate() {
+        let before = saves(i);
+        let acts = r.on_timeout(deadline);
+        queue.extend(check(i, before, r, acts));
+    }
+    for _ in 0..2_000 {
+        let Some((to, msg)) = queue.pop_front() else {
+            break;
+        };
+        let before = saves(to);
+        let acts = reps[to].on_message(msg);
+        queue.extend(check(to, before, &reps[to], acts));
+    }
+    assert!(commits > 20, "{commits} commits");
+    assert!(timeouts >= n, "{timeouts} timeouts");
+}
+
 #[test]
 fn restarted_leader_does_not_double_propose() {
     let fx = Fixture::new(4);

@@ -36,7 +36,7 @@ Rules for the embedder:
 - **No wall clock.** `Tick` is a logical `u64`; you pick its unit (for example 50 ms). `Config::base_timeout` is in ticks. Time never moves backwards (`now` is clamped).
 - **Payloads are opaque bytes.** A block carries `payload` plus `payload_hash = SHA-256(payload)`. Consensus orders payloads and never interprets them. If the leader has nothing queued it proposes an empty block (needed to keep the 2-chain commit rule moving).
 - **Input is untrusted.** `on_message` validates everything and drops what is invalid; it never panics. `Message::decode` is total on arbitrary bytes. The simulator and `codec_roundtrip_and_hostile_bytes_never_panic` fuzz both.
-- **Crash safety.** Pass a `SafetyStorage`. The replica saves `last_voted_round`, `locked_round`, `last_proposed_round`, the high QC and the commit point *before* returning any action that depends on them, so a restarted validator cannot vote or propose twice in a round. Blocks are not persisted here; a restarted replica re-fetches them through `SyncRequest`/`SyncResponse` (the executor owns the durable chain).
+- **Crash safety.** Pass a `SafetyStorage`. The replica saves `last_voted_round`, `locked_round`, `last_proposed_round`, the high QC and the commit point *before* returning any action that depends on them, so a restarted validator cannot vote or propose twice in a round. It saves at most once per input (message, tick or proposal), however many of these changed. Blocks are not persisted here; a restarted replica re-fetches them through `SyncRequest`/`SyncResponse` (the executor owns the durable chain).
 - **Determinism.** All maps are ordered; there are no floats, threads or system randomness. The same inputs always give the same actions.
 
 ## Protocol
