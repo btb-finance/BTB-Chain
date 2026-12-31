@@ -423,6 +423,14 @@ fn mul_wide(a: u128, b: u128) -> (u128, u128) {
     (hi, lo)
 }
 
+/// Kani proof about the real code (`scripts/kani.sh`, `docs/FORMAL.md`): for *every* `a` and `b`
+/// no intermediate step of `mul_wide` overflows. That the result is right is proved in Lean.
+#[cfg(kani)]
+#[kani::proof]
+fn mul_wide_never_overflows() {
+    mul_wide(kani::any(), kani::any());
+}
+
 /// `(floor(a * b / c), a * b mod c)` with a 256-bit intermediate, or `None` if the quotient
 /// does not fit in 128 bits. Panics on `c == 0`.
 pub fn mul_div_checked(a: u128, b: u128, c: u128) -> Option<(u128, u128)> {

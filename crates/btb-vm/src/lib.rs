@@ -7,6 +7,8 @@ pub mod decode;
 pub mod elf;
 pub mod gas;
 pub mod host;
+#[cfg(kani)]
+mod proofs;
 pub mod rand;
 pub mod testing;
 pub mod token;

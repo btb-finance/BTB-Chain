@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 btb-codec = { path = "../btb-codec" }
 sha2 = "0.11.1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

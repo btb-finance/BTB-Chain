@@ -79,6 +79,20 @@ jobs:
       - name: Proofs and vectors
         run: scripts/formal.sh
 
+  # Kani proves properties of the real Rust code (docs/FORMAL.md).
+  kani:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Kani
+        run: |
+          cargo install --locked kani-verifier --version 0.69.0
+          cargo kani setup
+
+      - name: Proofs about the Rust code
+        run: scripts/kani.sh
+
   rocksdb:
     runs-on: ubuntu-latest
     steps:

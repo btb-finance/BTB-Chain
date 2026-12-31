@@ -129,6 +129,7 @@ Shown locally so far (not yet on a public testnet, so the gate stays open): on `
 **Deliverables**
 
 - [ ] Formal specification of the language, VM and consensus
+  - [x] First Kani proofs about the Rust code itself: VM, codec, DEX arithmetic (`scripts/kani.sh`)
   - [x] First Lean 4 proofs ([FORMAL.md](docs/FORMAL.md)): consensus safety within and across epochs, fixed supply for the core operations, DEX clearing, payment channels, VM gas and termination, codec, index order, Merkle proof soundness; Rust compared with the models by vectors (DEX, 256-bit arithmetic, codec, index keys, VM, epoch arithmetic)
   - [ ] Remaining: epoch changes, liveness, Merkle updates, parallel execution, the other modules that hold money, contract language
 - [ ] Fuzzing and multiple independent security audits

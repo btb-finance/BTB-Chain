@@ -14,7 +14,11 @@ scripts/formal.sh
 cargo test -p btb-tests --test formal
 ```
 
-The first checks every proof (needs [Lean](https://lean-lang.org/install); the version is pinned in `formal/lean-toolchain`, and there are no other dependencies). The second runs the Rust code against answers computed by the Lean models. CI runs both.
+```bash
+scripts/kani.sh
+```
+
+The first checks every proof (needs [Lean](https://lean-lang.org/install); the version is pinned in `formal/lean-toolchain`, and there are no other dependencies). The second runs the Rust code against answers computed by the Lean models. The third proves properties of the Rust code itself with [Kani](https://github.com/model-checking/kani). CI runs all three.
 
 ## What is proved
 
@@ -92,9 +96,25 @@ An executable specification of the decoder, gas costs, arithmetic and `step`.
 | `decodeAll_enc`, `decodeAll_eq_some` | Decoding inverts encoding, and each value has exactly one valid encoding (no malleability) |
 | `index_entry_order`, `beBytes_lt`, `i64_lt` | Byte order of index keys equals value order, so range queries are right |
 
+## What is proved about the Rust code itself
+
+[Kani](https://github.com/model-checking/kani) checks the compiled Rust, not a model, for *every* input in the stated range. It also proves that nothing in the checked code panics, overflows or indexes out of bounds.
+
+| Proof | In words | Range |
+| --- | --- | --- |
+| `decode_is_total_and_well_formed` ([VM](../crates/btb-vm/src/proofs.rs)) | The instruction decoder never panics, names only real registers, and every instruction costs gas | All 2^32 instruction words |
+| `step_is_safe` | One VM step never panics, never passes the gas limit, always costs gas, keeps `x0` zero; a trap leaves registers, memory and `pc` alone | Any registers, `pc`, gas and program; 16 bytes of memory |
+| `charge_gas_is_safe` | A gas charge is all or nothing and cannot overflow | All values |
+| `guest_reads_stay_inside` | A contract cannot read outside its memory | Any address and length; 16 bytes of memory |
+| `integers_…`, `addresses_…`, `options_and_bools_…`, `vectors_are_canonical` ([codec](../crates/btb-codec/src/proofs.rs)) | Decoding never panics, and what decodes re-encodes to the same bytes | Every input up to 17, 33, 5 and 7 bytes |
+| `reader_never_reads_past_the_end` | A hostile length prefix cannot cause an out-of-bounds read | Any length; inputs up to 8 bytes |
+| `mul_wide_never_overflows` ([DEX](../crates/btb-chain/src/dex.rs)) | No step of the 256-bit multiplication overflows | All pairs of `u128` |
+
+Lean and Kani complement each other: Lean covers unbounded sizes and whole protocols but on models, Kani covers the real code but in bounded sizes.
+
 ## How the proofs relate to the Rust code
 
-The theorems are about Lean models written by reading the Rust. Lean does not see the Rust. Two things keep them together:
+The Lean theorems are about models written by reading the Rust. Lean does not see the Rust. Two things keep them together:
 
 1. **Vectors.** `formal/Vectors.lean` runs the models on 4,200 pseudo-random inputs. `crates/btb-tests/tests/formal.rs` requires the same answers from the real DEX clearing, 256-bit arithmetic, index encoding, codec, VM `step` and epoch arithmetic. This is testing: strong evidence, not proof.
 2. **Review.** The consensus, money and Merkle models have **no** vectors. They match the Rust by reading only; each file says which function each part models.
@@ -111,7 +131,7 @@ The theorems are about Lean models written by reading the Rust. Lean does not se
 
 ## What is not proved
 
-- **That the Rust code equals the models** (see above).
+- **That the Rust code equals the models** (see above). Kani proves safety properties of parts of the VM, codec and DEX arithmetic, not equality with the models. Transaction decoding, networking, mempool, block execution and the consensus code have no proofs about the Rust itself.
 - **Liveness**: that blocks keep coming once the network is stable. Tested in the simulator only.
 - **How the next validator set is chosen** (`select_set`, rewards). The epoch proofs hold for any deterministic choice.
 - **Merkle updates**: that `apply` builds the right tree. The proofs cover reading and verifying.
@@ -128,4 +148,4 @@ If a change makes `formal.rs` or `scripts/formal.sh` fail, either the change has
 scripts/formal.sh --write
 ```
 
-Good next steps, most valuable first: vectors for channels and Merkle proofs, Merkle `apply`, parallel = sequential execution, liveness.
+Good next steps, most valuable first: Kani on transaction and network message decoding, [Verus](https://github.com/verus-lang/verus) on the consensus voting rules in Rust, vectors for channels and Merkle proofs, Merkle `apply`, parallel = sequential execution, liveness.
