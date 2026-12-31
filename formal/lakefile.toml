@@ -1,0 +1,12 @@
+name = "btb-formal"
+version = "0.1.0"
+defaultTargets = ["BTB", "vectors"]
+
+# No dependencies on purpose: only the Lean kernel and its core library are trusted.
+
+[[lean_lib]]
+name = "BTB"
+
+[[lean_exe]]
+name = "vectors"
+root = "Vectors"

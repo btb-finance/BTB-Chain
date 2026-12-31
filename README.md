@@ -15,6 +15,8 @@
 >
 > **Try it:** the Phase 2 demo (`examples/todo` with a live page) runs on the single-node dev server, see [docs/DEV_SERVER.md](docs/DEV_SERVER.md).
 
+> **Check the math:** consensus safety, the fixed supply, DEX fairness and more are proved in Lean 4; what is and is not proved is in [docs/FORMAL.md](docs/FORMAL.md).
+
 ## Why BTB Chain
 
 On most chains, the chain cannot answer basic questions like "who holds this NFT?" or "who created this pool?". Every app needs RPC providers, indexers, cron servers and web hosting bolted on. On BTB Chain, **the chain is the whole backend**:
