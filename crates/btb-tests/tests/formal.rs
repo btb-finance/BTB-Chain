@@ -6,6 +6,7 @@
 //! (`scripts/formal.sh`).
 
 use btb_chain::dex::{clear, mul_div, mul_div_checked, Lim};
+use btb_chain::StakingConfig;
 use btb_codec::{Decode, Encode};
 use btb_runtime::layout::IndexValue;
 use btb_vm::decode::Trap;
@@ -58,6 +59,23 @@ fn wide_arithmetic() {
         if let Some(w) = want {
             assert_eq!(mul_div(a, b, c), w, "{f:?}");
         }
+    }
+}
+
+#[test]
+fn epoch_arithmetic() {
+    for f in lines("epoch", 200) {
+        let v: Vec<u64> = f.iter().map(|s| s.parse().unwrap()).collect();
+        let cfg = StakingConfig {
+            epoch_len: v[0],
+            unbonding_blocks: v[1],
+            ..StakingConfig::default()
+        };
+        let (height, epoch) = (v[2], v[3]);
+        assert_eq!(cfg.epoch_of_block(height), epoch, "{f:?}");
+        assert_eq!(cfg.epoch_end(epoch), v[4], "{f:?}");
+        assert_eq!(cfg.evidence_deadline(epoch), v[5], "{f:?}");
+        assert_eq!(cfg.maturity(height), v[6], "{f:?}");
     }
 }
 

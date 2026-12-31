@@ -31,13 +31,29 @@ For any number of validators, any stakes, any message delays or losses, and faul
 | `listed_stake` | Repeating a voter cannot inflate a certificate |
 | `finalization_happens` | The model can finalize blocks, so the theorems above are not empty |
 
+### Epoch changes ([`Epoch.lean`](../formal/BTB/Epoch.lean))
+
+Every node moves through epochs at its own pace and takes each validator set from the chain *it* finalized. No two nodes are assumed to agree on anything. Faulty validators may sign for past and future epochs. In every epoch that some node reaches, less than 1/3 of that epoch's stake is faulty.
+
+| Theorem | In words |
+| --- | --- |
+| `no_forks_across_epochs` | Two nodes that commit a block at the same height commit the same block, whatever epochs they are in and however often the validator set changed |
+| `no_reorgs_across_epochs` | A committed block is never contradicted in any later epoch |
+| `one_history`, `one_set_per_epoch` | Nodes go through the same epochs, with the same validator set and the same last block in each |
+| `honest_never_slashable` | An honest validator signs at most one block per epoch and round. No fault bound assumed |
+| `epoch_change_happens` | The model can change its validator set and go on finalizing, so the theorems above are not empty |
+| `fixed_at_end_is_slashable` | A validator set fixed at the end of an epoch stays slashable for all it signs in the next one |
+| `early_fix_gap`, `early_fix_window`, `early_fix_repair` | A set fixed *earlier* does not: see below |
+
+**Open problem found by this proof.** On a chain with a beacon DKG, the next validator set is locked `dkg_window` blocks before the epoch ends. A validator that unstakes after the lock still votes in the next epoch, but its stake is released exactly one epoch length before evidence about that epoch expires. In that last stretch evidence is accepted and slashes nothing. This was reproduced with the real executor. Stake is slashable for at least `unbonding_blocks - epoch_len` blocks after an offence, not `unbonding_blocks`: with the defaults (1,209,600 and 600) that is 10 minutes less than 14 days, but with `unbonding_blocks = epoch_len`, which the configuration allows, it can be nothing. `early_fix_repair` proves that holding such stake one epoch longer closes the gap. The chain does **not** do that yet.
+
 ### Money ([`Ledger.lean`](../formal/BTB/Ledger.lean), [`Chain.lean`](../formal/BTB/Chain.lean))
 
 | Theorem | In words |
 | --- | --- |
 | `supply_is_fixed` | No sequence of transfers, fees, staking, unbonding, slashing or channel operations changes the total supply |
 | `balances_fit_u64`, `no_overflow` | No bucket can overflow 64 bits, so the overflow errors are unreachable |
-| `unstake_cannot_outrun_evidence` | Stake stays locked as long as evidence against it is accepted |
+| `unstake_cannot_outrun_evidence` | Stake withdrawn in an epoch stays locked as long as evidence about that epoch, or an earlier one, is accepted |
 | `reward_le_slashed` | A reporter never earns more than was slashed |
 | `settle_exact` | A channel pays the claim to the payee and all the rest to the payer, once |
 | `payee_can_claim`, `finalize_waits` | Until the challenge period (600 blocks) ends, the payee can always collect a valid voucher |
@@ -80,7 +96,7 @@ An executable specification of the decoder, gas costs, arithmetic and `step`.
 
 The theorems are about Lean models written by reading the Rust. Lean does not see the Rust. Two things keep them together:
 
-1. **Vectors.** `formal/Vectors.lean` runs the models on 4,000 pseudo-random inputs. `crates/btb-tests/tests/formal.rs` requires the same answers from the real DEX clearing, 256-bit arithmetic, index encoding, codec and VM `step`. This is testing: strong evidence, not proof.
+1. **Vectors.** `formal/Vectors.lean` runs the models on 4,200 pseudo-random inputs. `crates/btb-tests/tests/formal.rs` requires the same answers from the real DEX clearing, 256-bit arithmetic, index encoding, codec, VM `step` and epoch arithmetic. This is testing: strong evidence, not proof.
 2. **Review.** The consensus, money and Merkle models have **no** vectors. They match the Rust by reading only; each file says which function each part models.
 
 `formal/BTB/Audit.lean` fails the build if anything relies on an unfinished proof (`sorry`) or on any axiom beyond Lean's three standard ones.
@@ -89,14 +105,15 @@ The theorems are about Lean models written by reading the Rust. Lean does not se
 
 - Ed25519 signatures cannot be forged; different blocks, accounts and orders have different SHA-256 ids.
 - Validators persist their safety state before sending (`SafetyStorage`), so a crash does not forget a vote.
-- Consensus theorems other than accountability need less than 1/3 faulty stake.
+- Consensus theorems other than accountability and `honest_*` need less than 1/3 faulty stake. A validator counts as faulty for an epoch if it *ever* signs dishonestly for it, also years later, so a new node must start from a recent trusted checkpoint (weak subjectivity).
+- Executing the same blocks gives the same next validator set.
 - The Rust compiler, the operating system, the hardware and the Lean kernel are correct.
 
 ## What is not proved
 
 - **That the Rust code equals the models** (see above).
 - **Liveness**: that blocks keep coming once the network is stable. Tested in the simulator only.
-- **Validator-set changes** between epochs. The consensus proof covers one epoch.
+- **How the next validator set is chosen** (`select_set`, rewards). The epoch proofs hold for any deterministic choice.
 - **Merkle updates**: that `apply` builds the right tree. The proofs cover reading and verifying.
 - **Money in other modules**: storage, hosting bonds, names, feeds, actions, vaults and user tokens. `supply_is_fixed` admits their moves of BTB but assumes that they *are* moves; the supply check in the tests covers that. Moving stored DEX escrows between batches is not modelled either.
 - **Parallel execution** giving the same result as sequential.
@@ -111,4 +128,4 @@ If a change makes `formal.rs` or `scripts/formal.sh` fail, either the change has
 scripts/formal.sh --write
 ```
 
-Good next steps, most valuable first: epoch changes, vectors for channels and Merkle proofs, Merkle `apply`, parallel = sequential execution, liveness.
+Good next steps, most valuable first: vectors for channels and Merkle proofs, Merkle `apply`, parallel = sequential execution, liveness.

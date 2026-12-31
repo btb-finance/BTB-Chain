@@ -178,6 +178,8 @@ The validator set is fixed inside an **epoch** and changes only at an epoch boun
 
 Together: the finalized chain is the concatenation, for each epoch, of the blocks that epoch's instance commits (heights `anchor.height + 1 ..= end_height`), each starting from the previous epoch's `L`. Two honest nodes cannot disagree about a height in the same epoch (the theorem), and the epochs are chained through the unique `L`.
 
+Facts 1 and 2 are proved in Lean (`formal/BTB/Epoch.lean`, [FORMAL.md](FORMAL.md#epoch-changes-epochlean)) for a model with signatures separated by epoch number only.
+
 *Liveness at the boundary.* Epoch `k` needs two consecutive honest-led rounds after `L` is certified, the ordinary liveness condition (the tail block is an empty proposal). Epoch `k + 1` starts as soon as `2/3+` of *its* stake has executed `L`; validators that are slow to execute or sync `L` count as faulty for that epoch, so the usual bound (< 1/3 of the new set's stake faulty or offline at the start) applies. Laggards of epoch `k` catch up through the ended replicas as described above.
 
 *What this does not give you.* A validator that leaves a set can still sign for the epochs it was in. It is accountable for exactly as long as the evidence window (the unbonding period) lasts, because its stake stays locked and slashable; after that, signatures of old epochs are a long-range attack vector and new nodes must sync from a recent trusted checkpoint (weak subjectivity), as in any proof-of-stake chain.

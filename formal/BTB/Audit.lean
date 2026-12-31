@@ -1,5 +1,6 @@
 import Lean
 import BTB.Consensus
+import BTB.Epoch
 import BTB.Chain
 import BTB.Wide
 import BTB.Dex
@@ -37,6 +38,11 @@ private def headline : List Name := [
   ``BTB.Consensus.honest_never_double_votes,
   ``BTB.Consensus.conflicting_certificates_expose_a_third,
   ``BTB.Consensus.finalization_happens,
+  ``BTB.Epoch.one_history, ``BTB.Epoch.one_set_per_epoch,
+  ``BTB.Epoch.no_forks_across_epochs, ``BTB.Epoch.no_reorgs_across_epochs,
+  ``BTB.Epoch.honest_never_slashable, ``BTB.Epoch.fixed_at_end_is_slashable,
+  ``BTB.Epoch.early_fix_gap, ``BTB.Epoch.early_fix_window, ``BTB.Epoch.early_fix_repair,
+  ``BTB.Epoch.epoch_change_happens,
   ``BTB.Ledger.no_overflow, ``BTB.Chain.supply_is_fixed, ``BTB.Chain.balances_fit_u64,
   ``BTB.Chain.fee_split, ``BTB.Chain.unstake_cannot_outrun_evidence,
   ``BTB.Chain.reward_le_slashed, ``BTB.Chain.settle_exact, ``BTB.Chain.payee_can_claim,

@@ -1,5 +1,6 @@
 import BTB.Quorum
 import BTB.Consensus
+import BTB.Epoch
 import BTB.Ledger
 import BTB.Chain
 import BTB.Wide
