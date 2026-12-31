@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `btb-node operator-key`, `assemble-genesis`, `node-config` for networks of independent operators
 
 ### Changed
+- **Faster finality on slow disks.** A validator waits for less than half as many disk syncs per block: the consensus safety state is saved once per input instead of once per change, still before anything is sent, and the end of an execution is no longer written. A node now reports writes that take 100 ms or more ([NODE.md](docs/NODE.md#crash-safety))
 - RocksDB storage is zstd-compressed (tables, write-ahead log; 32 KiB blocks; stronger bottom level with a trained dictionary): about 2.8x less disk per transfer in a 10,000-transfer test (657 → 238 bytes), no consensus change ([proposal 0003](docs/proposals/0003-storage-growth.md))
 - Block payload limit 256 KiB → 25 MiB (frame, sync, rate-limit and timeout limits adjusted)
 - Transaction kind tags must stay below `0x20` (bit `0x20` now flags key-slot accounts)
@@ -28,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `examples/counter`'s cron is now `#[btb::cron(every = "10 blocks")]`, so it runs on chain
 
 ### Fixed
+- **A validator that was behind on a chain with a beacon caught up very slowly**: it asked for one missing beacon at a time. It now asks for up to 32 at once (16.7 s → 1.5 s in a test with a node 60 blocks behind)
+- A node catching up no longer counts an honest peer's block sync answer as `rejected` when consensus committed the same blocks first (`btb_status` `sync.overtaken`)
 - Duplicate transaction inclusion after round timeouts in `btb-node`: a transaction already in an uncommitted ancestor of the block being proposed was proposed again once the time-based in-flight hint had expired; both copies committed, the second failed with `BadNonce` and its receipt replaced the real one. Proposers now exclude the transactions of the uncommitted ancestry exactly (`Replica::uncommitted_payloads`), and the block store never lets an `invalid` duplicate receipt replace the receipt of the real execution
 
 ### Added

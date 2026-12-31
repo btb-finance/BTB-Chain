@@ -7,7 +7,8 @@
 //!   replica that restarts without it could vote twice in a round, so a failed save aborts the
 //!   node, and a corrupt file refuses to start instead of silently resetting.
 //! * `exec.bin` records which consensus block was executed last, with a write-ahead entry
-//!   around each execution. The replica persists "block h is committed" *before* it hands out
+//!   before each execution. The end of an execution is not written: the chain's own height tells
+//!   a restarted node whether it happened. The replica persists "block h is committed" *before* it hands out
 //!   the `Commit` action, so a crash right after would otherwise lose block h for good. The
 //!   safety file therefore stores the *executed* commit point, never one ahead of the chain; after
 //!   a restart the replica re-commits (and re-fetches by sync) whatever the chain still lacks.
@@ -16,6 +17,7 @@ use btb_consensus::{Hash, Message, SafetyState, SafetyStorage};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn io_err(what: &str, e: impl std::fmt::Display) -> String {
     format!("{what}: {e}")
@@ -23,6 +25,24 @@ fn io_err(what: &str, e: impl std::fmt::Display) -> String {
 
 /// Write `bytes` to `path` atomically and durably.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let started = Instant::now();
+    let r = write_synced(path, bytes);
+    let took = started.elapsed();
+    if took >= SLOW_WRITE {
+        // Votes wait for these writes, so a slow disk shows up as slow finality.
+        eprintln!(
+            "btb-node: slow disk: saving {} took {} ms",
+            path.display(),
+            took.as_millis()
+        );
+    }
+    r
+}
+
+/// Report writes that take at least this long.
+const SLOW_WRITE: Duration = Duration::from_millis(100);
+
+fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("tmp");
     let mut f = std::fs::File::create(&tmp).map_err(|e| io_err("create temp file", e))?;
     f.write_all(bytes).map_err(|e| io_err("write", e))?;
@@ -155,12 +175,14 @@ impl ExecLog {
         self.save()
     }
 
-    /// The block was executed (or deterministically skipped).
-    pub fn finish(&mut self) -> Result<(), String> {
+    /// The block was executed (every committed block moves the chain by one height, if need be
+    /// as an empty block). Only noted in memory: the entry `begin` wrote is still on disk, and
+    /// `open` settles it from the chain height. Another synced write here would only delay the
+    /// next vote.
+    pub fn finish(&mut self) {
         if let Some(p) = self.pending.take() {
             *self.done.lock().expect("lock") = p.meta;
         }
-        self.save()
     }
 
     fn save(&self) -> Result<(), String> {
@@ -359,6 +381,32 @@ mod tests {
             drop(log);
             let log = ExecLog::open(Some(dir.path()), [0; 32], chain_height).unwrap();
             assert_eq!(log.done().height, u64::from(executed));
+        }
+    }
+
+    #[test]
+    fn finished_executions_survive_a_restart_at_every_point() {
+        let meta = |h: u64| ExecMeta {
+            height: h,
+            round: h + 1,
+            id: [h as u8; 32],
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let mut log = ExecLog::open(Some(dir.path()), [0; 32], 0).unwrap();
+        for h in 1..=5 {
+            log.begin(meta(h), h - 1).unwrap();
+            // Crash before the chain moved: block h is still to be executed.
+            let back = ExecLog::open(Some(dir.path()), [0; 32], h - 1).unwrap();
+            assert_eq!(back.done().height, h - 1);
+            // That restart rewrote the file, so run the block again as the node would.
+            log.begin(meta(h), h - 1).unwrap();
+            log.finish();
+            assert_eq!(log.done(), meta(h));
+            // Crash after it: executed, although `finish` wrote nothing. Restarting twice too.
+            for _ in 0..2 {
+                let back = ExecLog::open(Some(dir.path()), [0; 32], h).unwrap();
+                assert_eq!(back.done(), meta(h));
+            }
         }
     }
 }
