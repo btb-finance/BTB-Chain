@@ -51,7 +51,7 @@ Every block height `h` has one **beacon value**, the threshold BLS signature of 
 
 - The transactions that consume `beacon(h)` are final before any partial exists, so their content cannot depend on the randomness.
 - Nobody can compute `beacon(h)` early. With fewer than `t` partials every candidate signature is equally likely: the tests show that interpolating `t - 1` partials yields a value that does not verify, that padding with invented partials is rejected, and that the output passes bit-balance and avalanche sanity checks.
-- Block `h` executes only when its beacon is known. A committed block waits in a queue (`pending_exec` in the driver) until `t` partials arrive; a node that is late or catching up asks its peers (`Want{height}` answered with the finished beacon, verified before use, stored with the block history). One extra network round trip per block is the price of the rule. Consensus attestation ([CONSENSUS.md](CONSENSUS.md#randomness-beacon-and-execution-lag)) already tolerates execution lag.
+- Block `h` executes only when its beacon is known. A committed block waits in a queue (`pending_exec` in the driver) until `t` partials arrive; a node that is late or catching up asks its peers (one `Want{height}` for each queued block that lacks its beacon, up to 32 at once, 2 for a node outside the validator set; answered with the finished beacon, verified before use, stored with the block history). One extra network round trip per block is the price of the rule. Consensus attestation ([CONSENSUS.md](CONSENSUS.md#randomness-beacon-and-execution-lag)) already tolerates execution lag.
 
 **Why the committee cannot bias it.**
 

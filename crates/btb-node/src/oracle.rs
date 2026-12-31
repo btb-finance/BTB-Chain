@@ -369,6 +369,19 @@ impl Beacons {
         true
     }
 
+    /// The first `max` of `heights` whose beacon this node could use now but does not have.
+    pub fn missing(&self, heights: impl Iterator<Item = u64>, max: usize) -> Vec<u64> {
+        heights
+            .filter(|h| {
+                *h > self.floor
+                    && *h <= self.floor.saturating_add(MAX_AHEAD)
+                    && !self.ready.contains_key(h)
+                    && self.keys.contains_key(&self.epoch_of(*h))
+            })
+            .take(max)
+            .collect()
+    }
+
     /// A beacon loaded from the block store (restart, serving a peer): trusted as stored.
     pub fn insert_trusted(&mut self, b: Beacon) {
         self.ready.insert(b.height, b);
@@ -551,6 +564,11 @@ pub struct OracleNode {
 /// of the requests.
 pub const WANT_AFTER: Duration = Duration::from_millis(250);
 pub const WANT_EVERY: Duration = Duration::from_millis(500);
+/// Most beacons a validator asks for at once.
+pub const WANT_BATCH: usize = 32;
+/// The same for a node outside the validator set: peers allow it only about 10 requests per
+/// second (`FollowerPolicy`), and block sync needs some of them.
+pub const WANT_BATCH_FOLLOWER: usize = 2;
 
 impl OracleNode {
     /// Build from the chain state's oracle config. `None`: the chain has no oracles.
@@ -894,6 +912,9 @@ mod tests {
         assert!(me.get(7).is_none());
         assert!(me.on_beacon(good.clone()));
         assert!(!me.on_beacon(good.clone()), "already known");
+        // What to ask peers for: in order, not what we have, executed or have no key for yet.
+        assert_eq!(me.missing(5..=10, 3), vec![5, 6, 8]);
+        assert_eq!(me.missing([0, 7, 100, 100_000].into_iter(), 9), vec![100]);
         assert_eq!(me.get(7), Some(&good));
         // epochs follow the epoch length (100 blocks)
         assert_eq!(me.epoch_of(100), 0);

@@ -959,6 +959,33 @@ fn a_restarted_validator_keeps_its_share_and_the_next_resharing_still_works() {
     assert!(last["deals"].as_array().unwrap().len() >= 3, "{last}");
 }
 
+/// Regression: a node that was behind asked for one missing beacon at a time, 250 ms apart, so it
+/// executed hardly faster than the chain produced blocks (here: 75 blocks behind the moving head
+/// before it caught up, now fewer than 10).
+#[test]
+fn a_node_far_behind_catches_up_with_a_running_chain() {
+    let _g = serial();
+    let mut c = Cluster::new(4, 4, honest_prices());
+    c.wait_connected();
+    c.wait_until("the first blocks", 30, || c.height(1) >= 5);
+    c.kill(1);
+    let left = c.height(0);
+    c.wait_until("the chain to move on", 60, || c.height(0) >= left + 60);
+    c.start(1);
+    c.wait_connected();
+    let (t, from) = (Instant::now(), c.height(0));
+    c.wait_until("node 1 to reach the head of the chain", 60, || {
+        c.height(1) + 3 >= c.height(0)
+    });
+    let made = c.height(0) - from;
+    println!(
+        "caught up in {} ms while the chain made {made} blocks",
+        t.elapsed().as_millis()
+    );
+    // Counted in blocks, not seconds, so a slow machine does not matter.
+    assert!(made < 40, "the chain made {made} blocks meanwhile");
+}
+
 /// Open data feeds (proposal 0005) on real nodes: a feed registered on chain is picked up by
 /// the validators at their next start; each one that has a source for it joins it by itself
 /// (a `Join` signed with its consensus key), the ones that report make the value, and the

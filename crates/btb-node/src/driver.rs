@@ -1349,7 +1349,17 @@ impl<S: KvStore + 'static> Driver<S> {
                     && last.is_none_or(|l| now.duration_since(l) >= crate::oracle::WANT_EVERY);
                 if due {
                     o.waiting = Some((h, since, Some(now)));
-                    out.push(OracleMsg::Want { height: h }.frame());
+                    // Ask for every queued block that lacks its beacon, not only the first: a node
+                    // that is behind has many, and one per round trip is slower than the chain.
+                    let batch = if me_in_set {
+                        crate::oracle::WANT_BATCH
+                    } else {
+                        crate::oracle::WANT_BATCH_FOLLOWER
+                    };
+                    let queued = self.pending_exec.iter().map(|b| b.height);
+                    for height in o.beacons.missing(queued, batch) {
+                        out.push(OracleMsg::Want { height }.frame());
+                    }
                 }
             }
         }
